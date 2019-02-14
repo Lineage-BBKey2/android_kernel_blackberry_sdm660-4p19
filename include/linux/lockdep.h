@@ -11,6 +11,13 @@
 #define __LINUX_LOCKDEP_H
 
 struct task_struct;
+/*
+ * This tree's dependency chains and lock-stat snapshots retain class indices.
+ * Recycle dynamic classes in lock-allocation-only builds.
+ */
+#define LOCKDEP_REUSE_DYNAMIC_CLASSES (IS_ENABLED(CONFIG_LOCKDEP) && \
+				       !IS_ENABLED(CONFIG_PROVE_LOCKING) && \
+				       !IS_ENABLED(CONFIG_LOCK_STAT))
 
 struct lockdep_map;
 

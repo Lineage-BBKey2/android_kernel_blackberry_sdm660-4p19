@@ -46,6 +46,7 @@
 #include <linux/ftrace.h>
 #include <linux/stringify.h>
 #include <linux/bitops.h>
+#include <linux/bitmap.h>
 #include <linux/rcupdate.h>
 #include <linux/gfp.h>
 #include <linux/random.h>
@@ -176,6 +177,7 @@ static struct lock_list list_entries[MAX_LOCKDEP_ENTRIES];
 static struct hlist_head lock_keys_hash[KEYHASH_SIZE];
 unsigned long nr_lock_classes;
 static struct lock_class lock_classes[MAX_LOCKDEP_KEYS];
+static DECLARE_BITMAP(class_slots_in_use, MAX_LOCKDEP_KEYS);
 
 static inline struct lock_class *hlock_class(struct held_lock *hlock)
 {
@@ -840,6 +842,7 @@ register_lock_class(struct lockdep_map *lock, unsigned int subclass, int force)
 	struct lockdep_subclass_key *key;
 	struct hlist_head *hash_head;
 	struct lock_class *class;
+	unsigned long slot;
 
 	DEBUG_LOCKS_WARN_ON(!irqs_disabled());
 
@@ -873,7 +876,11 @@ register_lock_class(struct lockdep_map *lock, unsigned int subclass, int force)
 	 * Allocate a new key from the static array, and add it to
 	 * the hash:
 	 */
-	if (nr_lock_classes >= MAX_LOCKDEP_KEYS) {
+	if (LOCKDEP_REUSE_DYNAMIC_CLASSES)
+		slot = find_first_zero_bit(class_slots_in_use, MAX_LOCKDEP_KEYS);
+	else
+		slot = nr_lock_classes;
+	if (slot >= MAX_LOCKDEP_KEYS) {
 		if (!debug_locks_off_graph_unlock()) {
 			return NULL;
 		}
@@ -882,7 +889,12 @@ register_lock_class(struct lockdep_map *lock, unsigned int subclass, int force)
 		dump_stack();
 		return NULL;
 	}
-	class = lock_classes + nr_lock_classes++;
+	class = &lock_classes[slot];
+	if (LOCKDEP_REUSE_DYNAMIC_CLASSES) {
+		__set_bit(slot, class_slots_in_use);
+		memset(class, 0, sizeof(*class));
+	}
+	nr_lock_classes++;
 	debug_atomic_inc(nr_unused_locks);
 	class->key = key;
 	class->name = lock->name;
@@ -4588,13 +4600,14 @@ out_restore:
 	raw_local_irq_restore(flags);
 }
 
-/* Unregister a dynamically allocated key. */
+/* Unregister and recycle a dynamically allocated key. */
 void lockdep_unregister_key(struct lock_class_key *key)
 {
 	struct hlist_head *hash_head = keyhashentry(key);
+	struct lock_class *released[MAX_LOCKDEP_SUBCLASSES];
 	struct lock_class_key *k;
 	unsigned long flags;
-	unsigned int i;
+	unsigned int i, count = 0;
 	bool found = false;
 
 	might_sleep();
@@ -4623,6 +4636,7 @@ void lockdep_unregister_key(struct lock_class_key *key)
 				if (class->key != subkey)
 					continue;
 				zap_class(class);
+				released[count++] = class;
 				break;
 			}
 		}
@@ -4630,12 +4644,26 @@ void lockdep_unregister_key(struct lock_class_key *key)
 	graph_unlock();
 	raw_local_irq_restore(flags);
 
-	WARN_ON_ONCE(!found);
+	if (WARN_ON_ONCE(!found))
+		return;
 
 	/* The lookup and proc file readers use RCU-sched in this kernel. */
 	synchronize_sched();
-}
+	if (!LOCKDEP_REUSE_DYNAMIC_CLASSES || !count)
+		return;
 
+	raw_local_irq_save(flags);
+	arch_spin_lock(&lockdep_lock);
+	current->lockdep_recursion++;
+	for (i = 0; i < count; i++) {
+		if (!released[i]->usage_mask)
+			debug_atomic_dec(nr_unused_locks);
+		__clear_bit(released[i] - lock_classes, class_slots_in_use);
+	}
+	nr_lock_classes -= count;
+	graph_unlock();
+	raw_local_irq_restore(flags);
+}
 EXPORT_SYMBOL_GPL(lockdep_unregister_key);
 
 void __init lockdep_init(void)
