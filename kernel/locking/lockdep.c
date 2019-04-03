@@ -4514,10 +4514,11 @@ void lockdep_free_key_range(void *start, unsigned long size)
 	struct hlist_head *head;
 	unsigned long flags;
 	int i;
-	int locked;
 
 	raw_local_irq_save(flags);
-	locked = graph_lock();
+	/* Serialize class removal even after lock checking stops. */
+	arch_spin_lock(&lockdep_lock);
+	current->lockdep_recursion++;
 
 	/*
 	 * Unhash all classes that were created by this module:
@@ -4532,8 +4533,7 @@ void lockdep_free_key_range(void *start, unsigned long size)
 		}
 	}
 
-	if (locked)
-		graph_unlock();
+	graph_unlock();
 	raw_local_irq_restore(flags);
 
 	/*
