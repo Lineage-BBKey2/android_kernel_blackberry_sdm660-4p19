@@ -32,6 +32,7 @@ struct ksft_count {
 };
 
 static struct ksft_count ksft_cnt;
+static unsigned int ksft_plan;
 
 static inline int ksft_test_num(void)
 {
@@ -60,13 +61,24 @@ static inline void ksft_print_header(void)
 		printf("TAP version 13\n");
 }
 
+static inline void ksft_set_plan(unsigned int plan)
+{
+	ksft_plan = plan;
+	printf("1..%u\n", plan);
+}
+
 static inline void ksft_print_cnts(void)
 {
-	printf("Pass %d Fail %d Xfail %d Xpass %d Skip %d Error %d\n",
+	printf("%sPass %d Fail %d Xfail %d Xpass %d Skip %d Error %d\n",
+		ksft_plan ? "# " : "",
 		ksft_cnt.ksft_pass, ksft_cnt.ksft_fail,
 		ksft_cnt.ksft_xfail, ksft_cnt.ksft_xpass,
 		ksft_cnt.ksft_xskip, ksft_cnt.ksft_error);
-	printf("1..%d\n", ksft_test_num());
+	if (!ksft_plan)
+		printf("1..%d\n", ksft_test_num());
+	else if (ksft_plan != ksft_test_num())
+		printf("# Planned tests != run tests (%u != %d)\n",
+			ksft_plan, ksft_test_num());
 }
 
 static inline void ksft_print_msg(const char *msg, ...)
