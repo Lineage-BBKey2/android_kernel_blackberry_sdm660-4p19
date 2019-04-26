@@ -371,6 +371,15 @@ int nla_parse(struct nlattr **tb, int maxtype, const struct nlattr *head,
 int nla_parse_strict(struct nlattr **tb, int maxtype, const struct nlattr *head,
 		     int len, const struct nla_policy *policy,
 		     struct netlink_ext_ack *extack);
+static inline int nla_parse_deprecated(struct nlattr **tb, int maxtype,
+				       const struct nlattr *head, int len,
+				       const struct nla_policy *policy,
+				       struct netlink_ext_ack *extack)
+{
+	return __nla_parse(tb, maxtype, head, len, policy, NL_VALIDATE_LIBERAL,
+			   extack);
+}
+
 int nla_policy_len(const struct nla_policy *, int);
 struct nlattr *nla_find(const struct nlattr *head, int len, int attrtype);
 size_t nla_strlcpy(char *dst, const struct nlattr *nla, size_t dstsize);
@@ -499,7 +508,7 @@ nlmsg_next(const struct nlmsghdr *nlh, int *remaining)
 }
 
 /**
- * nlmsg_parse - parse attributes of a netlink message
+ * nlmsg_parse_deprecated - parse an existing netlink message format
  * @nlh: netlink message header
  * @hdrlen: length of family specific header
  * @tb: destination array with maxtype+1 elements
@@ -507,20 +516,28 @@ nlmsg_next(const struct nlmsghdr *nlh, int *remaining)
  * @policy: validation policy
  * @extack: extended ACK report struct
  *
- * See nla_parse()
+ * See nla_parse_deprecated().
  */
-static inline int nlmsg_parse(const struct nlmsghdr *nlh, int hdrlen,
-			      struct nlattr *tb[], int maxtype,
-			      const struct nla_policy *policy,
-			      struct netlink_ext_ack *extack)
+static inline int nlmsg_parse_deprecated(const struct nlmsghdr *nlh, int hdrlen,
+					 struct nlattr *tb[], int maxtype,
+					 const struct nla_policy *policy,
+					 struct netlink_ext_ack *extack)
 {
 	if (nlh->nlmsg_len < nlmsg_msg_size(hdrlen)) {
 		NL_SET_ERR_MSG(extack, "Invalid header length");
 		return -EINVAL;
 	}
 
-	return nla_parse(tb, maxtype, nlmsg_attrdata(nlh, hdrlen),
-			 nlmsg_attrlen(nlh, hdrlen), policy, extack);
+	return nla_parse_deprecated(tb, maxtype, nlmsg_attrdata(nlh, hdrlen),
+				    nlmsg_attrlen(nlh, hdrlen), policy, extack);
+}
+
+static inline int nlmsg_parse(const struct nlmsghdr *nlh, int hdrlen,
+			      struct nlattr *tb[], int maxtype,
+			      const struct nla_policy *policy,
+			      struct netlink_ext_ack *extack)
+{
+	return nlmsg_parse_deprecated(nlh, hdrlen, tb, maxtype, policy, extack);
 }
 
 static inline int nlmsg_parse_strict(const struct nlmsghdr *nlh, int hdrlen,
@@ -902,6 +919,15 @@ static inline int nla_parse_nested(struct nlattr *tb[], int maxtype,
 {
 	return nla_parse(tb, maxtype, nla_data(nla), nla_len(nla), policy,
 			 extack);
+}
+
+static inline int nla_parse_nested_deprecated(struct nlattr *tb[], int maxtype,
+					      const struct nlattr *nla,
+					      const struct nla_policy *policy,
+					      struct netlink_ext_ack *extack)
+{
+	return nla_parse_deprecated(tb, maxtype, nla_data(nla), nla_len(nla),
+				    policy, extack);
 }
 
 /**
