@@ -72,11 +72,13 @@ static int validate_nla_bitfield32(const struct nlattr *nla,
 
 static int __nla_validate(const struct nlattr *head, int len, int maxtype,
 			  const struct nla_policy *policy,
-			  struct netlink_ext_ack *extack, unsigned int depth);
+			  struct netlink_ext_ack *extack, unsigned int depth,
+			  bool strict);
 
 static int nla_validate_array(const struct nlattr *head, int len, int maxtype,
 			      const struct nla_policy *policy,
-			      struct netlink_ext_ack *extack, unsigned int depth)
+			      struct netlink_ext_ack *extack, unsigned int depth,
+			      bool strict)
 {
 	const struct nlattr *entry;
 	int rem;
@@ -94,7 +96,7 @@ static int nla_validate_array(const struct nlattr *head, int len, int maxtype,
 		}
 
 		ret = __nla_validate(nla_data(entry), nla_len(entry),
-				     maxtype, policy, extack, depth + 1);
+				     maxtype, policy, extack, depth + 1, strict);
 		if (ret < 0)
 			return ret;
 	}
@@ -104,14 +106,19 @@ static int nla_validate_array(const struct nlattr *head, int len, int maxtype,
 
 static int validate_nla(const struct nlattr *nla, int maxtype,
 			const struct nla_policy *policy,
-			struct netlink_ext_ack *extack, unsigned int depth)
+			struct netlink_ext_ack *extack, unsigned int depth,
+			bool strict)
 {
+	u16 strict_start_type = policy[0].strict_start_type;
 	const struct nla_policy *pt;
 	int minlen = 0, attrlen = nla_len(nla), type = nla_type(nla);
 	int err = -ERANGE;
 
 	if (type <= 0 || type > maxtype)
 		return 0;
+
+	if (strict_start_type && type >= strict_start_type)
+		strict = true;
 
 	pt = &policy[type];
 
@@ -121,6 +128,10 @@ static int validate_nla(const struct nlattr *nla, int maxtype,
 	    (pt->type == NLA_EXACT_LEN_WARN && attrlen != pt->len)) {
 		pr_warn_ratelimited("netlink: '%s': attribute type %d has an invalid length.\n",
 				    current->comm, type);
+		if (strict) {
+			NL_SET_ERR_MSG_ATTR(extack, nla, "invalid attribute length");
+			return -EINVAL;
+		}
 	}
 
 	switch (pt->type) {
@@ -205,7 +216,8 @@ static int validate_nla(const struct nlattr *nla, int maxtype,
 			goto out_err;
 		if (pt->validation_data) {
 			err = __nla_validate(nla_data(nla), nla_len(nla), pt->len,
-					     pt->validation_data, extack, depth + 1);
+					     pt->validation_data, extack, depth + 1,
+					     strict);
 			if (err < 0) {
 				/*
 				 * return directly to preserve the inner
@@ -228,7 +240,7 @@ static int validate_nla(const struct nlattr *nla, int maxtype,
 
 			err = nla_validate_array(nla_data(nla), nla_len(nla),
 						 pt->len, pt->validation_data,
-						 extack, depth);
+						 extack, depth, strict);
 			if (err < 0) {
 				/*
 				 * return directly to preserve the inner
@@ -240,6 +252,11 @@ static int validate_nla(const struct nlattr *nla, int maxtype,
 		break;
 
 	case NLA_UNSPEC:
+		if (strict) {
+			NL_SET_ERR_MSG_ATTR(extack, nla, "Unsupported attribute");
+			return -EINVAL;
+		}
+		/* fall through */
 	case NLA_MIN_LEN:
 		if (attrlen < pt->len)
 			goto out_err;
@@ -263,7 +280,8 @@ out_err:
 
 static int __nla_validate(const struct nlattr *head, int len, int maxtype,
 			  const struct nla_policy *policy,
-			  struct netlink_ext_ack *extack, unsigned int depth)
+			  struct netlink_ext_ack *extack, unsigned int depth,
+			  bool strict)
 {
 	const struct nlattr *nla;
 	int rem;
@@ -274,10 +292,23 @@ static int __nla_validate(const struct nlattr *head, int len, int maxtype,
 	}
 
 	nla_for_each_attr(nla, head, len, rem) {
-		int err = validate_nla(nla, maxtype, policy, extack, depth);
+		int type = nla_type(nla);
+		int err;
+
+		if (strict && (type == 0 || type > maxtype)) {
+			NL_SET_ERR_MSG(extack, "Unknown attribute type");
+			return -EINVAL;
+		}
+
+		err = validate_nla(nla, maxtype, policy, extack, depth, strict);
 
 		if (err < 0)
 			return err;
+	}
+
+	if (strict && rem) {
+		NL_SET_ERR_MSG(extack, "bytes leftover after parsing attributes");
+		return -EINVAL;
 	}
 
 	return 0;
@@ -301,7 +332,7 @@ int nla_validate(const struct nlattr *head, int len, int maxtype,
 		 const struct nla_policy *policy,
 		 struct netlink_ext_ack *extack)
 {
-	return __nla_validate(head, len, maxtype, policy, extack, 0);
+	return __nla_validate(head, len, maxtype, policy, extack, 0, false);
 }
 EXPORT_SYMBOL(nla_validate);
 
@@ -370,7 +401,7 @@ static int __nla_parse(struct nlattr **tb, int maxtype,
 			continue;
 		}
 		if (policy) {
-			int err = validate_nla(nla, maxtype, policy, extack, 0);
+			int err = validate_nla(nla, maxtype, policy, extack, 0, false);
 
 			if (err < 0)
 				return err;
