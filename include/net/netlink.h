@@ -371,6 +371,31 @@ int nla_parse(struct nlattr **tb, int maxtype, const struct nlattr *head,
 int nla_parse_strict(struct nlattr **tb, int maxtype, const struct nlattr *head,
 		     int len, const struct nla_policy *policy,
 		     struct netlink_ext_ack *extack);
+/* New callers can require policy validation at every nesting level. */
+static inline int nla_parse_policy_strict(struct nlattr **tb, int maxtype,
+					   const struct nlattr *head, int len,
+					   const struct nla_policy *policy,
+					   struct netlink_ext_ack *extack)
+{
+	if (!policy)
+		return -EINVAL;
+
+	return __nla_parse(tb, maxtype, head, len, policy, NL_VALIDATE_STRICT,
+			   extack);
+}
+
+static inline int nla_validate_policy_strict(const struct nlattr *head,
+					      int len, int maxtype,
+					      const struct nla_policy *policy,
+					      struct netlink_ext_ack *extack)
+{
+	if (!policy)
+		return -EINVAL;
+
+	return __nla_validate(head, len, maxtype, policy, NL_VALIDATE_STRICT,
+			      extack);
+}
+
 static inline int nla_parse_deprecated(struct nlattr **tb, int maxtype,
 				       const struct nlattr *head, int len,
 				       const struct nla_policy *policy,
@@ -547,6 +572,21 @@ static inline int nlmsg_parse(const struct nlmsghdr *nlh, int hdrlen,
 			      struct netlink_ext_ack *extack)
 {
 	return nlmsg_parse_deprecated(nlh, hdrlen, tb, maxtype, policy, extack);
+}
+
+static inline int nlmsg_parse_policy_strict(const struct nlmsghdr *nlh,
+					     int hdrlen, struct nlattr *tb[],
+					     int maxtype,
+					     const struct nla_policy *policy,
+					     struct netlink_ext_ack *extack)
+{
+	if (nlh->nlmsg_len < nlmsg_msg_size(hdrlen)) {
+		NL_SET_ERR_MSG(extack, "Invalid header length");
+		return -EINVAL;
+	}
+
+	return nla_parse_policy_strict(tb, maxtype, nlmsg_attrdata(nlh, hdrlen),
+				       nlmsg_attrlen(nlh, hdrlen), policy, extack);
 }
 
 static inline int nlmsg_parse_strict(const struct nlmsghdr *nlh, int hdrlen,
@@ -945,6 +985,16 @@ static inline int nla_parse_nested(struct nlattr *tb[], int maxtype,
 {
 	return nla_parse(tb, maxtype, nla_data(nla), nla_len(nla), policy,
 			 extack);
+}
+
+static inline int
+nla_parse_nested_policy_strict(struct nlattr *tb[], int maxtype,
+			       const struct nlattr *nla,
+			       const struct nla_policy *policy,
+			       struct netlink_ext_ack *extack)
+{
+	return nla_parse_policy_strict(tb, maxtype, nla_data(nla), nla_len(nla),
+				       policy, extack);
 }
 
 static inline int nla_parse_nested_deprecated(struct nlattr *tb[], int maxtype,
