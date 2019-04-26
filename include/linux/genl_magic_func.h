@@ -322,7 +322,7 @@ void CONCAT_(GENL_MAGIC_FAMILY, _genl_unregister)(void)
 static int s_name ## _to_skb(struct sk_buff *skb, struct s_name *s,	\
 		const bool exclude_sensitive)				\
 {									\
-	struct nlattr *tla = nla_nest_start(skb, tag_number);		\
+	struct nlattr *tla = nla_nest_start_noflag(skb, tag_number);		\
 	if (!tla)							\
 		goto nla_put_failure;					\
 	DPRINT_TLA(#s_name, "-=>", #tag_name);				\
