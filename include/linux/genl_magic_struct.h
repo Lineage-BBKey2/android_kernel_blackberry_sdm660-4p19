@@ -33,7 +33,7 @@ extern void CONCAT_(GENL_MAGIC_FAMILY, _genl_unregister)(void);
  * attribute must not be ignored.
  *
  * We check and remove this flag in drbd_nla_check_mandatory() before
- * validating the attribute types and lengths via nla_parse_nested().
+ * validating the attribute types and lengths via nla_parse_nested_deprecated().
  */
 #define DRBD_GENLA_F_MANDATORY (1 << 14)
 

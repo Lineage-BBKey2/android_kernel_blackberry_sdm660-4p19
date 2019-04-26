@@ -1396,8 +1396,8 @@ static int rtm_to_nh_config(struct net *net, struct sk_buff *skb,
 	struct nlattr *tb[NHA_MAX + 1];
 	int err;
 
-	err = nlmsg_parse(nlh, sizeof(*nhm), tb, NHA_MAX, rtm_nh_policy,
-			  extack);
+	err = nlmsg_parse_deprecated(nlh, sizeof(*nhm), tb, NHA_MAX, rtm_nh_policy,
+				     extack);
 	if (err < 0)
 		return err;
 
@@ -1580,8 +1580,8 @@ static int nh_valid_get_del_req(struct nlmsghdr *nlh, u32 *id,
 	struct nlattr *tb[NHA_MAX + 1];
 	int err, i;
 
-	err = nlmsg_parse(nlh, sizeof(*nhm), tb, NHA_MAX, rtm_nh_policy,
-			  extack);
+	err = nlmsg_parse_deprecated(nlh, sizeof(*nhm), tb, NHA_MAX, rtm_nh_policy,
+				     extack);
 	if (err < 0)
 		return err;
 
@@ -1731,8 +1731,8 @@ static int nh_valid_dump_req(const struct nlmsghdr *nlh, int *dev_idx,
 	int err, i;
 	u32 idx;
 
-	err = nlmsg_parse(nlh, sizeof(*nhm), tb, NHA_MAX, rtm_nh_policy,
-			  NULL);
+	err = nlmsg_parse_deprecated(nlh, sizeof(*nhm), tb, NHA_MAX, rtm_nh_policy,
+				     NULL);
 	if (err < 0)
 		return err;
 

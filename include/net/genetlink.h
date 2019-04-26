@@ -175,6 +175,16 @@ static inline int genlmsg_parse(const struct nlmsghdr *nlh,
 			   policy, extack);
 }
 
+static inline int genlmsg_parse_deprecated(const struct nlmsghdr *nlh,
+					   const struct genl_family *family,
+					   struct nlattr *tb[], int maxtype,
+					   const struct nla_policy *policy,
+					   struct netlink_ext_ack *extack)
+{
+	return nlmsg_parse_deprecated(nlh, family->hdrsize + GENL_HDRLEN, tb,
+				      maxtype, policy, extack);
+}
+
 /**
  * genl_dump_check_consistent - check if sequence is consistent and advertise if not
  * @cb: netlink callback structure that stores the sequence number

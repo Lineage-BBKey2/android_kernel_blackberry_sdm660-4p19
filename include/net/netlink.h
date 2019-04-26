@@ -380,6 +380,15 @@ static inline int nla_parse_deprecated(struct nlattr **tb, int maxtype,
 			   extack);
 }
 
+static inline int nla_validate_deprecated(const struct nlattr *head, int len,
+					  int maxtype,
+					  const struct nla_policy *policy,
+					  struct netlink_ext_ack *extack)
+{
+	return __nla_validate(head, len, maxtype, policy, NL_VALIDATE_LIBERAL,
+			      extack);
+}
+
 int nla_policy_len(const struct nla_policy *, int);
 struct nlattr *nla_find(const struct nlattr *head, int len, int attrtype);
 size_t nla_strlcpy(char *dst, const struct nlattr *nla, size_t dstsize);
@@ -554,6 +563,15 @@ static inline int nlmsg_parse_strict(const struct nlmsghdr *nlh, int hdrlen,
 				nlmsg_attrlen(nlh, hdrlen), policy, extack);
 }
 
+static inline int nlmsg_parse_deprecated_strict(const struct nlmsghdr *nlh,
+						int hdrlen, struct nlattr *tb[],
+						int maxtype,
+						const struct nla_policy *policy,
+						struct netlink_ext_ack *extack)
+{
+	return nlmsg_parse_strict(nlh, hdrlen, tb, maxtype, policy, extack);
+}
+
 /**
  * nlmsg_find_attr - find a specific attribute in a netlink message
  * @nlh: netlink message header
@@ -588,6 +606,14 @@ static inline int nlmsg_validate(const struct nlmsghdr *nlh,
 	return nla_validate(nlmsg_attrdata(nlh, hdrlen),
 			    nlmsg_attrlen(nlh, hdrlen), maxtype, policy,
 			    extack);
+}
+
+static inline int nlmsg_validate_deprecated(const struct nlmsghdr *nlh,
+					    int hdrlen, int maxtype,
+					    const struct nla_policy *policy,
+					    struct netlink_ext_ack *extack)
+{
+	return nlmsg_validate(nlh, hdrlen, maxtype, policy, extack);
 }
 
 /**
@@ -1516,6 +1542,15 @@ static inline int nla_validate_nested(const struct nlattr *start, int maxtype,
 {
 	return nla_validate(nla_data(start), nla_len(start), maxtype, policy,
 			    extack);
+}
+
+static inline int nla_validate_nested_deprecated(const struct nlattr *start,
+						 int maxtype,
+						 const struct nla_policy *policy,
+						 struct netlink_ext_ack *extack)
+{
+	return nla_validate_deprecated(nla_data(start), nla_len(start), maxtype,
+				       policy, extack);
 }
 
 /**
