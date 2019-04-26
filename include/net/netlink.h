@@ -335,6 +335,33 @@ int netlink_rcv_skb(struct sk_buff *skb,
 int nlmsg_notify(struct sock *sk, struct sk_buff *skb, u32 portid,
 		 unsigned int group, int report, gfp_t flags);
 
+/**
+ * enum netlink_validation - Netlink attribute validation controls
+ * @NL_VALIDATE_LIBERAL: Preserve legacy attribute compatibility.
+ * @NL_VALIDATE_TRAILING: Reject bytes left after parsing.
+ * @NL_VALIDATE_MAXTYPE: Reject attributes outside the known type range.
+ * @NL_VALIDATE_UNSPEC: Reject attributes with no policy type.
+ * @NL_VALIDATE_STRICT_ATTRS: Require exact sizes for fixed-size attributes.
+ */
+enum netlink_validation {
+	NL_VALIDATE_LIBERAL = 0,
+	NL_VALIDATE_TRAILING = BIT(0),
+	NL_VALIDATE_MAXTYPE = BIT(1),
+	NL_VALIDATE_UNSPEC = BIT(2),
+	NL_VALIDATE_STRICT_ATTRS = BIT(3),
+};
+
+#define NL_VALIDATE_DEPRECATED_STRICT (NL_VALIDATE_TRAILING | NL_VALIDATE_MAXTYPE)
+#define NL_VALIDATE_STRICT (NL_VALIDATE_DEPRECATED_STRICT | NL_VALIDATE_UNSPEC | \
+			    NL_VALIDATE_STRICT_ATTRS)
+
+int __nla_validate(const struct nlattr *head, int len, int maxtype,
+		   const struct nla_policy *policy, unsigned int validate,
+		   struct netlink_ext_ack *extack);
+int __nla_parse(struct nlattr **tb, int maxtype, const struct nlattr *head,
+		int len, const struct nla_policy *policy, unsigned int validate,
+		struct netlink_ext_ack *extack);
+
 int nla_validate(const struct nlattr *head, int len, int maxtype,
 		 const struct nla_policy *policy,
 		 struct netlink_ext_ack *extack);
