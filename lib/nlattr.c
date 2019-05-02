@@ -119,7 +119,8 @@ static int validate_nla(const struct nlattr *nla, int maxtype,
 		return 0;
 
 	if (strict_start_type && type >= strict_start_type)
-		validate |= NL_VALIDATE_STRICT;
+		/* Preserve the existing flag tolerance at policy thresholds. */
+		validate |= NL_VALIDATE_STRICT & ~NL_VALIDATE_NESTED;
 
 	pt = &policy[type];
 
@@ -131,6 +132,19 @@ static int validate_nla(const struct nlattr *nla, int maxtype,
 				    current->comm, type);
 		if (validate & NL_VALIDATE_STRICT_ATTRS) {
 			NL_SET_ERR_MSG_ATTR(extack, nla, "invalid attribute length");
+			return -EINVAL;
+		}
+	}
+
+	if (validate & NL_VALIDATE_NESTED) {
+		if ((pt->type == NLA_NESTED || pt->type == NLA_NESTED_ARRAY) &&
+		    !(nla->nla_type & NLA_F_NESTED)) {
+			NL_SET_ERR_MSG_ATTR(extack, nla, "NLA_F_NESTED is missing");
+			return -EINVAL;
+		}
+		if (pt->type != NLA_NESTED && pt->type != NLA_NESTED_ARRAY &&
+		    pt->type != NLA_UNSPEC && (nla->nla_type & NLA_F_NESTED)) {
+			NL_SET_ERR_MSG_ATTR(extack, nla, "NLA_F_NESTED not expected");
 			return -EINVAL;
 		}
 	}

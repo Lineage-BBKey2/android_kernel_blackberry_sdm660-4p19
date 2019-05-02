@@ -342,6 +342,7 @@ int nlmsg_notify(struct sock *sk, struct sk_buff *skb, u32 portid,
  * @NL_VALIDATE_MAXTYPE: Reject attributes outside the known type range.
  * @NL_VALIDATE_UNSPEC: Reject attributes with no policy type.
  * @NL_VALIDATE_STRICT_ATTRS: Require exact sizes for fixed-size attributes.
+ * @NL_VALIDATE_NESTED: Match NLA_F_NESTED to the attribute policy.
  */
 enum netlink_validation {
 	NL_VALIDATE_LIBERAL = 0,
@@ -349,11 +350,12 @@ enum netlink_validation {
 	NL_VALIDATE_MAXTYPE = BIT(1),
 	NL_VALIDATE_UNSPEC = BIT(2),
 	NL_VALIDATE_STRICT_ATTRS = BIT(3),
+	NL_VALIDATE_NESTED = BIT(4),
 };
 
 #define NL_VALIDATE_DEPRECATED_STRICT (NL_VALIDATE_TRAILING | NL_VALIDATE_MAXTYPE)
 #define NL_VALIDATE_STRICT (NL_VALIDATE_DEPRECATED_STRICT | NL_VALIDATE_UNSPEC | \
-			    NL_VALIDATE_STRICT_ATTRS)
+			    NL_VALIDATE_STRICT_ATTRS | NL_VALIDATE_NESTED)
 
 int __nla_validate(const struct nlattr *head, int len, int maxtype,
 		   const struct nla_policy *policy, unsigned int validate,
@@ -993,6 +995,11 @@ nla_parse_nested_policy_strict(struct nlattr *tb[], int maxtype,
 			       const struct nla_policy *policy,
 			       struct netlink_ext_ack *extack)
 {
+	if (!(nla->nla_type & NLA_F_NESTED)) {
+		NL_SET_ERR_MSG_ATTR(extack, nla, "NLA_F_NESTED is missing");
+		return -EINVAL;
+	}
+
 	return nla_parse_policy_strict(tb, maxtype, nla_data(nla), nla_len(nla),
 				       policy, extack);
 }
