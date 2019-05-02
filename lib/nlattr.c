@@ -298,7 +298,7 @@ static int nla_validate_stream(const struct nlattr *head, int len, int maxtype,
 
 		if ((validate & NL_VALIDATE_MAXTYPE) &&
 		    (type == 0 || type > maxtype)) {
-			NL_SET_ERR_MSG(extack, "Unknown attribute type");
+			NL_SET_ERR_MSG_ATTR(extack, nla, "Unknown attribute type");
 			return -EINVAL;
 		}
 
@@ -421,7 +421,7 @@ static int nla_parse_stream(struct nlattr **tb, int maxtype,
 
 		if (type == 0 || type > maxtype) {
 			if (validate & NL_VALIDATE_MAXTYPE) {
-				NL_SET_ERR_MSG(extack, "Unknown attribute type");
+				NL_SET_ERR_MSG_ATTR(extack, nla, "Unknown attribute type");
 				return -EINVAL;
 			}
 			continue;
