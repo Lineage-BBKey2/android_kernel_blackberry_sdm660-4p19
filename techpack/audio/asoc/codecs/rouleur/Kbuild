@@ -65,7 +65,7 @@ ifdef CONFIG_SND_SOC_ROULEUR_SLAVE
 	ROULEUR_SLAVE_OBJS += rouleur_slave.o
 endif
 
-LINUX_INC +=	-Iinclude/linux
+LINUX_INC +=	-I$(srctree)/include/linux
 
 INCS +=		$(COMMON_INC) \
 		$(UAPI_INC)
