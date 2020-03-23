@@ -195,7 +195,7 @@ struct fib6_info {
 	u8				should_flush:1,
 					dst_nocount:1,
 					dst_nopolicy:1,
-					dst_host:1,
+					dst_host:1, /* Reserved for module ABI. */
 					fib6_destroying:1,
 					offload:1,
 					trap:1,
