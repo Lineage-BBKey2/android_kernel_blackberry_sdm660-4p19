@@ -67,9 +67,16 @@ static int validate_nla_bitfield32(const struct nlattr *nla,
 	return 0;
 }
 
+/* Bound validation even when a nested policy refers back to itself. */
+#define MAX_POLICY_RECURSION_DEPTH	10
+
+static int __nla_validate(const struct nlattr *head, int len, int maxtype,
+			  const struct nla_policy *policy,
+			  struct netlink_ext_ack *extack, unsigned int depth);
+
 static int nla_validate_array(const struct nlattr *head, int len, int maxtype,
 			      const struct nla_policy *policy,
-			      struct netlink_ext_ack *extack)
+			      struct netlink_ext_ack *extack, unsigned int depth)
 {
 	const struct nlattr *entry;
 	int rem;
@@ -86,8 +93,8 @@ static int nla_validate_array(const struct nlattr *head, int len, int maxtype,
 			return -ERANGE;
 		}
 
-		ret = nla_validate(nla_data(entry), nla_len(entry),
-				   maxtype, policy, extack);
+		ret = __nla_validate(nla_data(entry), nla_len(entry),
+				     maxtype, policy, extack, depth + 1);
 		if (ret < 0)
 			return ret;
 	}
@@ -97,7 +104,7 @@ static int nla_validate_array(const struct nlattr *head, int len, int maxtype,
 
 static int validate_nla(const struct nlattr *nla, int maxtype,
 			const struct nla_policy *policy,
-			struct netlink_ext_ack *extack)
+			struct netlink_ext_ack *extack, unsigned int depth)
 {
 	const struct nla_policy *pt;
 	int minlen = 0, attrlen = nla_len(nla), type = nla_type(nla);
@@ -197,8 +204,8 @@ static int validate_nla(const struct nlattr *nla, int maxtype,
 		if (attrlen < NLA_HDRLEN)
 			goto out_err;
 		if (pt->validation_data) {
-			err = nla_validate(nla_data(nla), nla_len(nla), pt->len,
-					   pt->validation_data, extack);
+			err = __nla_validate(nla_data(nla), nla_len(nla), pt->len,
+					     pt->validation_data, extack, depth + 1);
 			if (err < 0) {
 				/*
 				 * return directly to preserve the inner
@@ -221,7 +228,7 @@ static int validate_nla(const struct nlattr *nla, int maxtype,
 
 			err = nla_validate_array(nla_data(nla), nla_len(nla),
 						 pt->len, pt->validation_data,
-						 extack);
+						 extack, depth);
 			if (err < 0) {
 				/*
 				 * return directly to preserve the inner
@@ -254,6 +261,28 @@ out_err:
 	return err;
 }
 
+static int __nla_validate(const struct nlattr *head, int len, int maxtype,
+			  const struct nla_policy *policy,
+			  struct netlink_ext_ack *extack, unsigned int depth)
+{
+	const struct nlattr *nla;
+	int rem;
+
+	if (depth >= MAX_POLICY_RECURSION_DEPTH) {
+		NL_SET_ERR_MSG(extack, "Allowed policy recursion depth exceeded");
+		return -EINVAL;
+	}
+
+	nla_for_each_attr(nla, head, len, rem) {
+		int err = validate_nla(nla, maxtype, policy, extack, depth);
+
+		if (err < 0)
+			return err;
+	}
+
+	return 0;
+}
+
 /**
  * nla_validate - Validate a stream of attributes
  * @head: head of attribute stream
@@ -272,17 +301,7 @@ int nla_validate(const struct nlattr *head, int len, int maxtype,
 		 const struct nla_policy *policy,
 		 struct netlink_ext_ack *extack)
 {
-	const struct nlattr *nla;
-	int rem;
-
-	nla_for_each_attr(nla, head, len, rem) {
-		int err = validate_nla(nla, maxtype, policy, extack);
-
-		if (err < 0)
-			return err;
-	}
-
-	return 0;
+	return __nla_validate(head, len, maxtype, policy, extack, 0);
 }
 EXPORT_SYMBOL(nla_validate);
 
@@ -351,8 +370,7 @@ static int __nla_parse(struct nlattr **tb, int maxtype,
 			continue;
 		}
 		if (policy) {
-			int err = validate_nla(nla, maxtype, policy,
-						   extack);
+			int err = validate_nla(nla, maxtype, policy, extack, 0);
 
 			if (err < 0)
 				return err;
