@@ -413,7 +413,12 @@ struct mm_struct {
 		spinlock_t page_table_lock; /* Protects page tables and some
 					     * counters
 					     */
+#ifdef __GENKSYMS__
+		/* Preserve the exported symbol CRCs for this member rename. */
 		struct rw_semaphore mmap_sem;
+#else
+		struct rw_semaphore mmap_lock;
+#endif
 
 		struct list_head mmlist; /* List of maybe swapped mm's.	These
 					  * are globally strung together off
