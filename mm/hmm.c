@@ -810,7 +810,7 @@ EXPORT_SYMBOL(hmm_vma_range_done);
  *
  * Expected use pattern:
  * retry:
- *   down_read(&mm->mmap_sem);
+ *   mmap_read_lock(mm);
  *   // Find vma and address device wants to fault, initialize hmm_pfn_t
  *   // array accordingly
  *   ret = hmm_vma_fault(range, write, block);
@@ -828,7 +828,7 @@ EXPORT_SYMBOL(hmm_vma_range_done);
  *   case -EPERM:
  *   default:
  *     // Handle error !
- *     up_read(&mm->mmap_sem)
+ *     mmap_read_unlock(mm)
  *     return;
  *   }
  *   // Take device driver lock that serialize device page table update
@@ -836,7 +836,7 @@ EXPORT_SYMBOL(hmm_vma_range_done);
  *   hmm_vma_range_done(range);
  *   // Commit pfns we got from hmm_vma_fault()
  *   driver_unlock_device_page_table_update();
- *   up_read(&mm->mmap_sem)
+ *   mmap_read_unlock(mm)
  *
  * YOU MUST CALL hmm_vma_range_done() AFTER THIS FUNCTION RETURN SUCCESS (0)
  * BEFORE FREEING THE range struct OR YOU WILL HAVE SERIOUS MEMORY CORRUPTION !
