@@ -1236,9 +1236,10 @@ int dma_buf_mmap(struct dma_buf *dmabuf, struct vm_area_struct *vma,
 
 	ret = dmabuf->ops->mmap(dmabuf, vma);
 	if (ret) {
-		/* restore old parameters on failure */
+		/* Drop the file still owned by the VMA before restoring it. */
+		if (vma->vm_file)
+			fput(vma->vm_file);
 		vma->vm_file = oldfile;
-		fput(dmabuf->file);
 	} else {
 		if (oldfile)
 			fput(oldfile);

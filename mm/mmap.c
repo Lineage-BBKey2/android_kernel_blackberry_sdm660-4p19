@@ -1833,8 +1833,9 @@ out:
 	return addr;
 
 unmap_and_free_vma:
+	if (vma->vm_file)
+		fput(vma->vm_file);
 	vma->vm_file = NULL;
-	fput(file);
 
 	/* Undo any partial mapping done by a device driver. */
 	unmap_region(mm, vma, prev, vma->vm_start, vma->vm_end);
