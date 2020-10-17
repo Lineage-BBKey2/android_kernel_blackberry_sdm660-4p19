@@ -8,6 +8,7 @@
 #include <linux/mm_types.h>
 #include <linux/gfp.h>
 #include <linux/sync_core.h>
+#include <linux/percpu.h>
 
 /*
  * Routines for handling mm_structs
@@ -279,6 +280,8 @@ static inline void memalloc_noreclaim_restore(unsigned int flags)
 }
 
 #ifdef CONFIG_MEMCG
+DECLARE_PER_CPU(struct mem_cgroup *, softirq_active_memcg);
+
 /**
  * set_active_memcg - Starts the remote memcg charging scope.
  * @memcg: memcg to charge.
@@ -293,8 +296,18 @@ static inline void memalloc_noreclaim_restore(unsigned int flags)
 static inline struct mem_cgroup *
 set_active_memcg(struct mem_cgroup *memcg)
 {
-	struct mem_cgroup *old = current->active_memcg;
-	current->active_memcg = memcg;
+	struct mem_cgroup *old;
+
+	if (in_task()) {
+		old = current->active_memcg;
+		current->active_memcg = memcg;
+	} else {
+		/* A hard IRQ or NMI must never use the interrupted scope. */
+		if (in_irq() || in_nmi())
+			return NULL;
+		old = this_cpu_read(softirq_active_memcg);
+		this_cpu_write(softirq_active_memcg, memcg);
+	}
 	return old;
 }
 #else

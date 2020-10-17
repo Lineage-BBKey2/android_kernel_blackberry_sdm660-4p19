@@ -79,6 +79,9 @@ EXPORT_SYMBOL(memory_cgrp_subsys);
 
 struct mem_cgroup *root_mem_cgroup __read_mostly;
 
+/* Explicit remote charging target for allocations made in softirq. */
+DEFINE_PER_CPU(struct mem_cgroup *, softirq_active_memcg);
+
 #define MEM_CGROUP_RECLAIM_RETRIES	5
 
 /* Socket memory accounting disabled? */
@@ -882,17 +885,27 @@ struct mem_cgroup *get_mem_cgroup_from_page(struct page *page)
 }
 EXPORT_SYMBOL(get_mem_cgroup_from_page);
 
-/**
- * If current->active_memcg is non-NULL, do not fallback to current->mm->memcg.
+static __always_inline struct mem_cgroup *active_memcg(void)
+{
+	if (in_task())
+		return current->active_memcg;
+	if (in_irq() || in_nmi())
+		return NULL;
+	return this_cpu_read(softirq_active_memcg);
+}
+
+/*
+ * The caller of set_active_memcg() pins the remote target. If it goes
+ * offline, use the root instead of attributing the allocation to the updater.
  */
 static __always_inline struct mem_cgroup *get_mem_cgroup_from_current(void)
 {
-	if (unlikely(current->active_memcg)) {
-		struct mem_cgroup *memcg = root_mem_cgroup;
+	struct mem_cgroup *memcg = active_memcg();
 
+	if (unlikely(memcg)) {
 		rcu_read_lock();
-		if (css_tryget_online(&current->active_memcg->css))
-			memcg = current->active_memcg;
+		if (!css_tryget_online(&memcg->css))
+			memcg = root_mem_cgroup;
 		rcu_read_unlock();
 		return memcg;
 	}
@@ -2577,9 +2590,8 @@ struct kmem_cache *memcg_kmem_get_cache(struct kmem_cache *cachep)
 
 	rcu_read_lock();
 
-	if (unlikely(current->active_memcg))
-		memcg = current->active_memcg;
-	else
+	memcg = active_memcg();
+	if (likely(!memcg))
 		memcg = mem_cgroup_from_task(current);
 
 	if (!memcg || memcg == root_mem_cgroup)
