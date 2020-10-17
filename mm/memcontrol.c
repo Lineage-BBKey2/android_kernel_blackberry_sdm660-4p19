@@ -894,6 +894,15 @@ static __always_inline struct mem_cgroup *active_memcg(void)
 	return this_cpu_read(softirq_active_memcg);
 }
 
+static __always_inline bool memcg_kmem_chargeable(void)
+{
+	if (likely(!memcg_kmem_bypass()))
+		return true;
+
+	/* Keep ordinary task bypass rules and require a softirq target. */
+	return in_serving_softirq() && active_memcg();
+}
+
 /*
  * The caller of set_active_memcg() pins the remote target. If it goes
  * offline, use the root instead of attributing the allocation to the updater.
@@ -2585,7 +2594,7 @@ struct kmem_cache *memcg_kmem_get_cache(struct kmem_cache *cachep)
 
 	VM_BUG_ON(!is_root_cache(cachep));
 
-	if (memcg_kmem_bypass())
+	if (!memcg_kmem_chargeable())
 		return cachep;
 
 	rcu_read_lock();
@@ -2712,7 +2721,7 @@ int __memcg_kmem_charge_page(struct page *page, gfp_t gfp, int order)
 	struct mem_cgroup *memcg;
 	int ret = 0;
 
-	if (memcg_kmem_bypass())
+	if (!memcg_kmem_chargeable())
 		return 0;
 
 	memcg = get_mem_cgroup_from_current();
