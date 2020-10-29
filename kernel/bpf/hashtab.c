@@ -103,6 +103,7 @@ struct bpf_htab {
 	u32 elem_size;	/* size of each element in bytes */
 	u32 hashrnd;
 	int __percpu *map_locked[HASHTAB_MAP_LOCK_COUNT];
+	struct lock_class_key lockdep_key;
 };
 
 /* each htab element is struct htab_elem + key + value */
@@ -142,10 +143,17 @@ static void htab_init_buckets(struct bpf_htab *htab)
 
 	for (i = 0; i < htab->n_buckets; i++) {
 		INIT_HLIST_NULLS_HEAD(&htab->buckets[i].head, i);
-		if (htab_use_raw_lock(htab))
+		if (htab_use_raw_lock(htab)) {
 			raw_spin_lock_init(&htab->buckets[i].raw_lock);
-		else
+			if (LOCKDEP_REUSE_DYNAMIC_CLASSES)
+				lockdep_set_class(&htab->buckets[i].raw_lock,
+						  &htab->lockdep_key);
+		} else {
 			spin_lock_init(&htab->buckets[i].lock);
+			if (LOCKDEP_REUSE_DYNAMIC_CLASSES)
+				lockdep_set_class(&htab->buckets[i].lock,
+						  &htab->lockdep_key);
+		}
 	}
 }
 
@@ -523,12 +531,14 @@ static struct bpf_map *htab_map_alloc(union bpf_attr *attr)
 	else
 		htab->hashrnd = get_random_int();
 
+	if (LOCKDEP_REUSE_DYNAMIC_CLASSES)
+		lockdep_register_key(&htab->lockdep_key);
 	htab_init_buckets(htab);
 
 	if (prealloc) {
 		err = prealloc_init(htab);
 		if (err)
-			goto free_map_locked;
+			goto unregister_key;
 
 		if (!percpu && !lru) {
 			/* lru itself can remove the least used element, so
@@ -545,6 +555,9 @@ static struct bpf_map *htab_map_alloc(union bpf_attr *attr)
 
 free_prealloc:
 	prealloc_destroy(htab);
+unregister_key:
+	if (LOCKDEP_REUSE_DYNAMIC_CLASSES)
+		lockdep_unregister_key(&htab->lockdep_key);
 free_map_locked:
 	for (i = 0; i < HASHTAB_MAP_LOCK_COUNT; i++)
 		free_percpu(htab->map_locked[i]);
@@ -1401,6 +1414,8 @@ static void htab_map_free(struct bpf_map *map)
 	bpf_map_area_free(htab->buckets);
 	for (i = 0; i < HASHTAB_MAP_LOCK_COUNT; i++)
 		free_percpu(htab->map_locked[i]);
+	if (LOCKDEP_REUSE_DYNAMIC_CLASSES)
+		lockdep_unregister_key(&htab->lockdep_key);
 	kfree(htab);
 }
 
