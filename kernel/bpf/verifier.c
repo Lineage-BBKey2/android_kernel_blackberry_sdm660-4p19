@@ -10694,6 +10694,11 @@ static int check_map_prog_compatibility(struct bpf_verifier_env *env,
 		return -EINVAL;
 	}
 
+	if (map->map_type == BPF_MAP_TYPE_TASK_STORAGE) {
+		verbose(env, "task storage maps are available through the syscall interface only\n");
+		return -EOPNOTSUPP;
+	}
+
 	if (prog->aux->sleepable)
 		switch (map->map_type) {
 		case BPF_MAP_TYPE_HASH:
