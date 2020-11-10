@@ -141,7 +141,7 @@ ifdef CONFIG_LTO_CLANG
 		 $(shell [ -s $(@:.ko=.o.symversions) ] &&		\
 			echo -T $(@:.ko=.o.symversions))  		\
 		 -o $@ --whole-archive					\
-		 $(filter-out FORCE,$(^:$(modpost-ext).o=.o))
+		 $(filter-out FORCE $(module-btf-base),$(^:$(modpost-ext).o=.o))
 
   ifdef CONFIG_FTRACE_MCOUNT_RECORD
       cmd_ld_ko_o += ; $(objtree)/scripts/recordmcount $(RECORDMCOUNT_FLAGS) $@
@@ -150,12 +150,24 @@ else
       cmd_ld_ko_o =                                                     \
 	$(LD) -r $(KBUILD_LDFLAGS)                                      \
                  $(KBUILD_LDFLAGS_MODULE) $(LDFLAGS_MODULE)             \
-                 -o $@ $(filter-out FORCE,$^) ;                         \
+                 -o $@ $(filter-out FORCE $(module-btf-base),$^) ;                         \
 	$(if $(ARCH_POSTLINK), $(MAKE) -f $(ARCH_POSTLINK) $@, true)
 endif
 
-$(modules): %.ko: %$(modpost-ext).o %.mod.o FORCE
-	+$(call if_changed,ld_ko_o)
+ifdef CONFIG_DEBUG_INFO_BTF_MODULES
+ifeq ($(KBUILD_EXTMOD),)
+module-btf-base := vmlinux
+endif
+endif
+
+      cmd_btf_ko = $(CONFIG_SHELL) $(srctree)/scripts/pahole-module-btf.sh \
+			"$(PAHOLE)" "$(OBJCOPY)" "$(module-btf-base)" "$@"
+      cmd_ld_btf_ko = $(cmd_ld_ko_o)$(if $(module-btf-base),; $(cmd_btf_ko))
+quiet_cmd_ld_btf_ko = $(quiet_cmd_ld_ko_o)$(if $(module-btf-base), + BTF)
+
+# Relink to regenerate split BTF whenever the module or its BTF base changes.
+$(modules): %.ko: %$(modpost-ext).o %.mod.o $(module-btf-base) FORCE
+	+$(call if_changed,ld_btf_ko)
 
 targets += $(modules)
 

@@ -636,6 +636,14 @@ endif # KBUILD_EXTMOD
 
 ifeq ($(dot-config),1)
 include include/config/auto.conf
+
+# Split BTF for in-tree modules needs a built vmlinux.
+ifeq ($(KBUILD_EXTMOD),)
+ifdef CONFIG_DEBUG_INFO_BTF_MODULES
+KBUILD_BUILTIN := 1
+module-btf-vmlinux := vmlinux
+endif
+endif
 endif
 
 # The all: target is the default when no target is given on the
@@ -1882,7 +1890,7 @@ Documentation/ samples/: headers_install
 %/: prepare scripts FORCE
 	$(Q)$(MAKE) KBUILD_MODULES=$(if $(CONFIG_MODULES),1) \
 	$(build)=$(build-dir)
-%.ko: prepare scripts FORCE
+%.ko: prepare scripts $(module-btf-vmlinux) FORCE
 	$(Q)$(MAKE) KBUILD_MODULES=$(if $(CONFIG_MODULES),1)   \
 	$(build)=$(build-dir) $(@:.ko=.o)
 	$(Q)$(MAKE) -f $(srctree)/scripts/Makefile.modpost
