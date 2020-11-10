@@ -496,8 +496,13 @@ struct module {
 #endif
 	ANDROID_KABI_RESERVE(1);
 	ANDROID_KABI_RESERVE(2);
+#ifdef CONFIG_DEBUG_INFO_BTF_MODULES
+	ANDROID_KABI_USE(3, unsigned int btf_data_size);
+	ANDROID_KABI_USE(4, const void *btf_data);
+#else
 	ANDROID_KABI_RESERVE(3);
 	ANDROID_KABI_RESERVE(4);
+#endif
 } ____cacheline_aligned __randomize_layout;
 #ifndef MODULE_ARCH_INIT
 #define MODULE_ARCH_INIT {}

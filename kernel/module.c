@@ -3134,8 +3134,40 @@ static int check_modinfo(struct module *mod, struct load_info *info, int flags)
 	return 0;
 }
 
+#ifdef CONFIG_DEBUG_INFO_BTF_MODULES
+static int find_module_btf(struct module *mod, const struct load_info *info)
+{
+	unsigned int i;
+
+	mod->btf_data = NULL;
+	mod->btf_data_size = 0;
+	for (i = 1; i < info->hdr->e_shnum; i++) {
+		const Elf_Shdr *shdr = &info->sechdrs[i];
+
+		if (strcmp(info->secstrings + shdr->sh_name, ".BTF"))
+			continue;
+		if (shdr->sh_type != SHT_PROGBITS ||
+		    shdr->sh_offset > info->len ||
+		    shdr->sh_size > info->len - shdr->sh_offset ||
+		    shdr->sh_size > UINT_MAX)
+			return -ENOEXEC;
+
+		mod->btf_data = (const void *)info->hdr + shdr->sh_offset;
+		mod->btf_data_size = shdr->sh_size;
+		break;
+	}
+	return 0;
+}
+#endif
+
 static int find_module_sections(struct module *mod, struct load_info *info)
 {
+#ifdef CONFIG_DEBUG_INFO_BTF_MODULES
+	int btf_err = find_module_btf(mod, info);
+
+	if (btf_err)
+		return btf_err;
+#endif
 	mod->kp = section_objs(info, "__param",
 			       sizeof(*mod->kp), &mod->num_kp);
 	mod->syms = section_objs(info, "__ksymtab",
