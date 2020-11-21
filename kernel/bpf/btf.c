@@ -5787,12 +5787,10 @@ static int btf_module_notify(struct notifier_block *nb, unsigned long op,
 	struct btf *btf;
 	int err = 0;
 
-	if (mod->btf_data_size == 0 ||
-	    (op != MODULE_STATE_COMING && op != MODULE_STATE_GOING))
-		goto out;
-
 	switch (op) {
 	case MODULE_STATE_COMING:
+		if (!mod->btf_data_size)
+			goto out;
 		btf_mod = kzalloc(sizeof(*btf_mod), GFP_KERNEL);
 		if (!btf_mod) {
 			err = -ENOMEM;

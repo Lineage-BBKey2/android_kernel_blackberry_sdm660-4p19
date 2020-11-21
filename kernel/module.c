@@ -3917,6 +3917,10 @@ static int load_module(struct load_info *info, const char __user *uargs,
 	}
 
 	/* Get rid of temporary copy. */
+#ifdef CONFIG_DEBUG_INFO_BTF_MODULES
+	mod->btf_data = NULL;
+	mod->btf_data_size = 0;
+#endif
 	free_copy(info);
 
 	/* Done! */
