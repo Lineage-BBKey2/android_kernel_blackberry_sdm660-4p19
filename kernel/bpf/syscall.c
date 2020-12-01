@@ -487,14 +487,19 @@ static void bpf_map_save_memcg(struct bpf_map *map)
 	 * DEVMAP, DEVMAP_HASH and CPUMAP allocate entries from the syscall
 	 * path. LPM trie also allocates from BPF programs running in tasks
 	 * or while serving a softirq. Cgroup storage allocates on program
-	 * attachment and on replacement of a shared value.
+	 * attachment and on replacement of a shared value. Non-preallocated
+	 * hash maps allocate entries during map updates.
 	 */
 	if (map->map_type == BPF_MAP_TYPE_DEVMAP ||
 	    map->map_type == BPF_MAP_TYPE_DEVMAP_HASH ||
 	    map->map_type == BPF_MAP_TYPE_CPUMAP ||
 	    map->map_type == BPF_MAP_TYPE_LPM_TRIE ||
 	    map->map_type == BPF_MAP_TYPE_CGROUP_STORAGE ||
-	    map->map_type == BPF_MAP_TYPE_PERCPU_CGROUP_STORAGE)
+	    map->map_type == BPF_MAP_TYPE_PERCPU_CGROUP_STORAGE ||
+	    ((map->map_flags & BPF_F_NO_PREALLOC) &&
+	     (map->map_type == BPF_MAP_TYPE_HASH ||
+	      map->map_type == BPF_MAP_TYPE_PERCPU_HASH ||
+	      map->map_type == BPF_MAP_TYPE_HASH_OF_MAPS)))
 		map->memcg = get_mem_cgroup_from_mm(current->mm);
 	else
 		map->memcg = NULL;
