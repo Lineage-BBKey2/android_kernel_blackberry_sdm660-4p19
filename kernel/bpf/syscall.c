@@ -30,6 +30,7 @@
 #include <linux/pgtable.h>
 #include <linux/bpf_lsm.h>
 #include <linux/poll.h>
+#include <linux/ptr_ring.h>
 #include <linux/bpf-netns.h>
 #include <linux/rcupdate_trace.h>
 
@@ -484,7 +485,8 @@ static void bpf_map_save_memcg(struct bpf_map *map)
 #ifdef CONFIG_MEMCG_KMEM
 	/* These maps allocate entries only from the syscall update path. */
 	if (map->map_type == BPF_MAP_TYPE_DEVMAP ||
-	    map->map_type == BPF_MAP_TYPE_DEVMAP_HASH)
+	    map->map_type == BPF_MAP_TYPE_DEVMAP_HASH ||
+	    map->map_type == BPF_MAP_TYPE_CPUMAP)
 		map->memcg = get_mem_cgroup_from_mm(current->mm);
 	else
 		map->memcg = NULL;
@@ -555,6 +557,22 @@ void __percpu *bpf_map_alloc_percpu(const struct bpf_map *map, size_t size,
 	}
 #endif
 	return __alloc_percpu_gfp(size, align, flags);
+}
+
+int bpf_map_ptr_ring_init(const struct bpf_map *map, struct ptr_ring *ring,
+			  int size, gfp_t flags)
+{
+#ifdef CONFIG_MEMCG_KMEM
+	struct mem_cgroup *saved, *memcg = bpf_map_memcg_enter(map, &saved);
+	int ret;
+
+	if (memcg) {
+		ret = ptr_ring_init(ring, size, flags | __GFP_ACCOUNT);
+		bpf_map_memcg_exit(memcg, saved);
+		return ret;
+	}
+#endif
+	return ptr_ring_init(ring, size, flags);
 }
 
 /* called from workqueue */

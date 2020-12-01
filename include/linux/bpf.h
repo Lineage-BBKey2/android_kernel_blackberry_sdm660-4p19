@@ -38,6 +38,7 @@ struct bpf_iter_aux_info;
 struct bpf_local_storage;
 struct bpf_local_storage_map;
 struct mem_cgroup;
+struct ptr_ring;
 
 extern struct idr btf_idr;
 extern spinlock_t btf_idr_lock;
@@ -1261,6 +1262,8 @@ void *bpf_map_kmalloc_node(const struct bpf_map *map, size_t size, gfp_t flags,
 			   int node);
 void __percpu *bpf_map_alloc_percpu(const struct bpf_map *map, size_t size,
 				    size_t align, gfp_t flags);
+int bpf_map_ptr_ring_init(const struct bpf_map *map, struct ptr_ring *ring,
+			  int size, gfp_t flags);
 bool bpf_map_write_active(const struct bpf_map *map);
 void bpf_map_init_from_attr(struct bpf_map *map, union bpf_attr *attr);
 int  generic_map_lookup_batch(struct bpf_map *map,
