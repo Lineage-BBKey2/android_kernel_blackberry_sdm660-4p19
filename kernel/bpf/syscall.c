@@ -484,7 +484,8 @@ static void bpf_map_save_memcg(struct bpf_map *map)
 #ifdef CONFIG_MEMCG_KMEM
 	/* These maps allocate entries only from the syscall update path. */
 	if (map->map_type == BPF_MAP_TYPE_DEVMAP ||
-	    map->map_type == BPF_MAP_TYPE_DEVMAP_HASH)
+	    map->map_type == BPF_MAP_TYPE_DEVMAP_HASH ||
+	    map->map_type == BPF_MAP_TYPE_CPUMAP)
 		map->memcg = get_mem_cgroup_from_mm(current->mm);
 	else
 		map->memcg = NULL;
