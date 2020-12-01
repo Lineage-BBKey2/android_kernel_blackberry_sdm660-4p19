@@ -8,7 +8,9 @@
 #include <linux/btf.h>
 #include <linux/syscalls.h>
 #include <linux/slab.h>
+#include <linux/sched/mm.h>
 #include <linux/sched/signal.h>
+#include <linux/memcontrol.h>
 #include <linux/vmalloc.h>
 #include <linux/mmzone.h>
 #include <linux/anon_inodes.h>
@@ -477,6 +479,49 @@ void bpf_map_free_id(struct bpf_map *map, bool do_idr_lock)
 		__release(&map_idr_lock);
 }
 
+static void bpf_map_save_memcg(struct bpf_map *map)
+{
+#ifdef CONFIG_MEMCG_KMEM
+	/* These maps allocate entries only from the syscall update path. */
+	if (map->map_type == BPF_MAP_TYPE_DEVMAP ||
+	    map->map_type == BPF_MAP_TYPE_DEVMAP_HASH)
+		map->memcg = get_mem_cgroup_from_mm(current->mm);
+	else
+		map->memcg = NULL;
+#endif
+}
+
+static void bpf_map_release_memcg(struct bpf_map *map)
+{
+#ifdef CONFIG_MEMCG_KMEM
+	mem_cgroup_put(map->memcg);
+#endif
+}
+
+void *bpf_map_kmalloc_node(const struct bpf_map *map, size_t size, gfp_t flags,
+			   int node)
+{
+#ifdef CONFIG_MEMCG_KMEM
+	struct mem_cgroup *memcg = map->memcg;
+	struct mem_cgroup *old_memcg;
+	void *ptr;
+
+	if (memcg && !memcg_kmem_bypass()) {
+		/* The map pins the owner CSS and its accounting ancestors. */
+		while (memcg && !css_tryget_online(&memcg->css))
+			memcg = parent_mem_cgroup(memcg);
+		if (memcg) {
+			old_memcg = set_active_memcg(memcg);
+			ptr = kmalloc_node(size, flags | __GFP_ACCOUNT, node);
+			set_active_memcg(old_memcg);
+			mem_cgroup_put(memcg);
+			return ptr;
+		}
+	}
+#endif
+	return kmalloc_node(size, flags, node);
+}
+
 /* called from workqueue */
 static void bpf_map_free_deferred(struct work_struct *work)
 {
@@ -485,6 +530,7 @@ static void bpf_map_free_deferred(struct work_struct *work)
 
 	bpf_map_charge_move(&mem, &map->memory);
 	security_bpf_map_free(map);
+	bpf_map_release_memcg(map);
 	/* implementation dependent freeing */
 	map->ops->map_free(map);
 	bpf_map_charge_finish(&mem);
@@ -895,6 +941,8 @@ static int map_create(union bpf_attr *attr)
 	if (err)
 		goto free_map;
 
+	/* An ID lookup can acquire a map reference as soon as it is inserted. */
+	bpf_map_save_memcg(map);
 	err = bpf_map_alloc_id(map);
 	if (err)
 		goto free_map_sec;
@@ -914,6 +962,7 @@ static int map_create(union bpf_attr *attr)
 	return err;
 
 free_map_sec:
+	bpf_map_release_memcg(map);
 	security_bpf_map_free(map);
 free_map:
 	btf_put(map->btf);
