@@ -488,7 +488,7 @@ static void bpf_map_save_memcg(struct bpf_map *map)
 	 * path. LPM trie also allocates from BPF programs running in tasks
 	 * or while serving a softirq. Cgroup storage allocates on program
 	 * attachment and on replacement of a shared value. Non-preallocated
-	 * hash maps allocate entries during map updates. Local storage
+	 * hash maps and sockhash allocate entries during map updates. Local storage
 	 * allocates when storage is first associated with a socket, inode,
 	 * or task.
 	 */
@@ -501,6 +501,7 @@ static void bpf_map_save_memcg(struct bpf_map *map)
 	    map->map_type == BPF_MAP_TYPE_SK_STORAGE ||
 	    map->map_type == BPF_MAP_TYPE_INODE_STORAGE ||
 	    map->map_type == BPF_MAP_TYPE_TASK_STORAGE ||
+	    map->map_type == BPF_MAP_TYPE_SOCKHASH ||
 	    ((map->map_flags & BPF_F_NO_PREALLOC) &&
 	     (map->map_type == BPF_MAP_TYPE_HASH ||
 	      map->map_type == BPF_MAP_TYPE_PERCPU_HASH ||
