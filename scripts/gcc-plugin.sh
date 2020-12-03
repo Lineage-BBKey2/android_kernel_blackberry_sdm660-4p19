@@ -9,6 +9,17 @@ if [ "$1" = "--show-error" ] ; then
 fi
 
 gccplugins_dir=$($3 -print-file-name=plugin)
+if [ "${4:-0}" -ge 40800 ]; then
+	if [ ! -f "${gccplugins_dir}/include/plugin-version.h" ]; then
+		if [ -n "$SHOW_ERROR" ]; then
+			echo "Missing GCC plugin header: ${gccplugins_dir}/include/plugin-version.h" >&2
+		fi
+		exit 1
+	fi
+	echo "$2"
+	exit 0
+fi
+
 plugincc=$($1 -E -x c++ - -o /dev/null -I"${srctree}"/gcc-plugins -I"${gccplugins_dir}"/include 2>&1 <<EOF
 #include "gcc-common.h"
 #if BUILDING_GCC_VERSION >= 4008 || defined(ENABLE_BUILD_WITH_CXX)

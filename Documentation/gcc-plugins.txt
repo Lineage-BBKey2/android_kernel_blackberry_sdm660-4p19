@@ -49,9 +49,9 @@ Files
 
 **$(src)/scripts/gcc-plugin.sh**
 
-	This script checks the availability of the included headers in
-	gcc-common.h and chooses the proper host compiler to build the plugins
-	(gcc-4.7 can be built by either gcc or g++).
+	For GCC 4.8 and newer, this script checks for plugin-version.h and
+	selects the host C++ compiler. It keeps the compiler and header probe
+	for older GCC releases, where the plugins can be built with gcc or g++.
 
 **$(src)/scripts/gcc-plugins/gcc-generate-gimple-pass.h,
 $(src)/scripts/gcc-plugins/gcc-generate-ipa-pass.h,
