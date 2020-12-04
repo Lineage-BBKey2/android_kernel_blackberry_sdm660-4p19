@@ -3703,6 +3703,14 @@ union bpf_attr {
  *	Return
  *		Current *ktime*.
  *
+ * struct socket *bpf_sock_from_file(struct file *file)
+ *	Description
+ *		If the given file represents a socket, returns the associated
+ *		socket.
+ *	Return
+ *		A pointer to a struct socket on success or NULL if the file is
+ *		not a socket.
+ *
  * long bpf_check_mtu(void *ctx, u32 ifindex, u32 *mtu_len, s32 len_diff, u64 flags)
  *	Description
  *		Check ctx packet size against exceeding MTU of net device (based
