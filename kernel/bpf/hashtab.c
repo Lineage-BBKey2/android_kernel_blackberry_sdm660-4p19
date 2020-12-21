@@ -507,6 +507,7 @@ static struct bpf_map *htab_map_alloc(union bpf_attr *attr)
 			if (err)
 				goto free_prealloc;
 		}
+		cond_resched();
 	}
 
 	return &htab->map;
