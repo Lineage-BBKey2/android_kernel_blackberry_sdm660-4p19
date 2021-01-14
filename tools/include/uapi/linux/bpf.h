@@ -46,6 +46,8 @@
 
 /* Atomic opcodes used in the immediate field. */
 #define BPF_FETCH	0x01	/* return the previous value */
+#define BPF_XCHG	(0xe0 | BPF_FETCH)	/* atomic exchange */
+#define BPF_CMPXCHG	(0xf0 | BPF_FETCH)	/* atomic compare-and-exchange */
 
 /* Register numbers */
 enum {
