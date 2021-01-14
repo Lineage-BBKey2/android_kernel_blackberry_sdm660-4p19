@@ -44,6 +44,9 @@
 #define BPF_CALL	0x80	/* function call */
 #define BPF_EXIT	0x90	/* function return */
 
+/* Atomic opcodes used in the immediate field. */
+#define BPF_FETCH	0x01	/* return the previous value */
+
 /* Register numbers */
 enum {
 	BPF_REG_0 = 0,
