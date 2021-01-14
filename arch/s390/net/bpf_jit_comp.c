@@ -949,13 +949,13 @@ static noinline int bpf_jit_insn(struct bpf_jit *jit, struct bpf_prog *fp, int i
 	/*
 	 * BPF_STX XADD (atomic_add)
 	 */
-	case BPF_STX | BPF_XADD | BPF_W: /* *(u32 *)(dst + off) += src */
+	case BPF_STX | BPF_ATOMIC | BPF_W: /* *(u32 *)(dst + off) += src */
 		/* laal %w0,%src,off(%dst) */
 		EMIT6_DISP_LH(0xeb000000, 0x00fa, REG_W0, src_reg,
 			      dst_reg, off);
 		jit->seen |= SEEN_MEM;
 		break;
-	case BPF_STX | BPF_XADD | BPF_DW: /* *(u64 *)(dst + off) += src */
+	case BPF_STX | BPF_ATOMIC | BPF_DW: /* *(u64 *)(dst + off) += src */
 		/* laalg %w0,%src,off(%dst) */
 		EMIT6_DISP_LH(0xeb000000, 0x00ea, REG_W0, src_reg,
 			      dst_reg, off);

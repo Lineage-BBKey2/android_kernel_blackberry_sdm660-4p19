@@ -968,7 +968,7 @@ Mode modifier is one of:
   BPF_MEM  0x60
   BPF_LEN  0x80  /* classic BPF only, reserved in eBPF */
   BPF_MSH  0xa0  /* classic BPF only, reserved in eBPF */
-  BPF_XADD 0xc0  /* eBPF only, exclusive add */
+  BPF_ATOMIC 0xc0  /* eBPF only, atomic operations */
 
 eBPF has two non-generic instructions: (BPF_ABS | <size> | BPF_LD) and
 (BPF_IND | <size> | BPF_LD) which are used to access packet data.
@@ -1000,8 +1000,8 @@ Unlike classic BPF instruction set, eBPF has generic load/store operations:
 BPF_MEM | <size> | BPF_STX:  *(size *) (dst_reg + off) = src_reg
 BPF_MEM | <size> | BPF_ST:   *(size *) (dst_reg + off) = imm32
 BPF_MEM | <size> | BPF_LDX:  dst_reg = *(size *) (src_reg + off)
-BPF_XADD | BPF_W  | BPF_STX: lock xadd *(u32 *)(dst_reg + off16) += src_reg
-BPF_XADD | BPF_DW | BPF_STX: lock xadd *(u64 *)(dst_reg + off16) += src_reg
+imm = BPF_ADD, BPF_ATOMIC | BPF_W  | BPF_STX: lock xadd *(u32 *)(dst_reg + off16) += src_reg
+imm = BPF_ADD, BPF_ATOMIC | BPF_DW | BPF_STX: lock xadd *(u64 *)(dst_reg + off16) += src_reg
 
 Where size is one of: BPF_B or BPF_H or BPF_W or BPF_DW. Note that 1 and
 2 byte atomic increments are not supported.
