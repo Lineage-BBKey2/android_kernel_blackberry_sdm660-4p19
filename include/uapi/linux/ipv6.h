@@ -188,6 +188,8 @@ enum {
 	DEVCONF_DISABLE_POLICY,
 	DEVCONF_ACCEPT_RA_RT_INFO_MIN_PLEN,
 	DEVCONF_NDISC_TCLASS,
+	/* Retain the upstream index for the currently absent RPL entry. */
+	DEVCONF_RA_DEFRTR_METRIC = DEVCONF_NDISC_TCLASS + 2,
 	DEVCONF_MAX
 };
 
