@@ -4273,6 +4273,7 @@ static int check_atomic(struct bpf_verifier_env *env, int insn_idx, struct bpf_i
 {
 	bool extended = insn->imm != BPF_ADD;
 	int load_reg = insn_def_regno(insn);
+	int subreg_def = DEF_NOT_SUBREG;
 	int err;
 
 	switch (insn->imm) {
@@ -4292,9 +4293,12 @@ static int check_atomic(struct bpf_verifier_env *env, int insn_idx, struct bpf_i
 		return -EINVAL;
 	}
 
-	/* Enable extended selectors with the fetch-result validation. */
-	if (extended)
+	/* Other JITs in this tree still emit the legacy atomic add only. */
+	if (extended && (!IS_ENABLED(CONFIG_ARM64) ||
+			 bpf_prog_is_dev_bound(env->prog->aux))) {
+		verbose(env, "extended BPF atomic operation is unavailable for this target\n");
 		return -EOPNOTSUPP;
+	}
 
 	if (BPF_SIZE(insn->code) != BPF_W && BPF_SIZE(insn->code) != BPF_DW) {
 		verbose(env, "invalid atomic operand size\n");
@@ -4347,16 +4351,29 @@ static int check_atomic(struct bpf_verifier_env *env, int insn_idx, struct bpf_i
 		return -EACCES;
 	}
 
-	/* Check the old value before changing the memory state. */
+	if (load_reg >= 0) {
+		/* Both scalar inputs were checked before marking the result. */
+		err = check_reg_arg(env, load_reg, DST_OP);
+		if (err)
+			return err;
+		subreg_def = reg_state(env, load_reg)->subreg_def;
+	}
+
+	/* Check and read the old value before changing the memory state. */
 	err = check_mem_access(env, insn_idx, insn->dst_reg, insn->off,
-			       BPF_SIZE(insn->code), BPF_READ, -1, true);
+			       BPF_SIZE(insn->code), BPF_READ, load_reg, true);
 	if (err)
 		return err;
 
 	if (load_reg >= 0) {
-		err = check_reg_arg(env, load_reg, DST_OP);
-		if (err)
-			return err;
+		struct bpf_reg_state *result = reg_state(env, load_reg);
+
+		if (result->type != SCALAR_VALUE) {
+			verbose(env, "BPF atomic fetch requires a scalar old value\n");
+			return -EACCES;
+		}
+		/* An exact stack fill copies the spill's definition as well. */
+		result->subreg_def = subreg_def;
 	}
 
 	/* The new memory value is unknown, including on compare failure. */
