@@ -12,8 +12,9 @@
 #include <linux/slab.h>
 #include <linux/string.h>
 
-static unsigned total_tests __initdata;
-static unsigned failed_tests __initdata;
+#include "../tools/testing/selftests/kselftest_module.h"
+
+KSTM_MODULE_GLOBALS();
 
 static char pbl_buffer[PAGE_SIZE] __initdata;
 
