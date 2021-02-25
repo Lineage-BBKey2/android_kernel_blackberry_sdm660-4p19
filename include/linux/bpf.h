@@ -1175,6 +1175,7 @@ _out:							\
 	__BPF_PROG_RUN_ARRAY(array, ctx, func, true, false)
 
 #ifdef CONFIG_BPF_SYSCALL
+void bpf_task_storage_free(struct task_struct *task);
 DECLARE_PER_CPU(int, bpf_prog_active);
 extern struct mutex bpf_stats_enabled_mutex;
 
@@ -1512,6 +1513,10 @@ static inline bool unprivileged_ebpf_enabled(void)
 }
 
 #else /* !CONFIG_BPF_SYSCALL */
+static inline void bpf_task_storage_free(struct task_struct *task)
+{
+}
+
 static inline struct bpf_prog *bpf_prog_get(u32 ufd)
 {
 	return ERR_PTR(-EOPNOTSUPP);
