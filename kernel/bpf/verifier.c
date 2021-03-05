@@ -11233,7 +11233,8 @@ static int opt_subreg_zext_lo32_rnd_hi32(struct bpf_verifier_env *env,
 			goto apply_patch_buffer;
 		}
 
-		if (!bpf_jit_needs_zext())
+		if (!bpf_jit_needs_zext() &&
+		    !(is_atomic_fetch_insn(&insn) && insn.imm == BPF_CMPXCHG))
 			continue;
 
 		if (WARN_ON_ONCE(load_reg < 0))
