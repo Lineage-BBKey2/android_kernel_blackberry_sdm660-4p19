@@ -215,6 +215,7 @@ struct btf {
 	struct btf *base_btf;
 	u32 start_id; /* first type ID in this BTF (0 for base BTF) */
 	u32 start_str_off; /* first string offset (0 for base BTF) */
+	bool kernel_btf;
 };
 
 enum verifier_phase {
@@ -5564,6 +5565,11 @@ struct btf *btf_get_by_fd(int fd)
 	fdput(f);
 
 	return btf;
+}
+
+bool btf_is_kernel(const struct btf *btf)
+{
+	return btf->kernel_btf;
 }
 
 int btf_get_info_by_fd(const struct btf *btf,
