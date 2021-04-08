@@ -171,10 +171,10 @@ struct list_head *pcpu_chunk_lists __ro_after_init; /* chunk list slots */
 static LIST_HEAD(pcpu_map_extend_chunks);
 
 /*
- * The number of empty populated pages, protected by pcpu_lock.  The
- * reserved chunk doesn't contribute to the count.
+ * The number of empty populated pages by chunk type, protected by pcpu_lock.
+ * The reserved chunk doesn't contribute to the count.
  */
-int pcpu_nr_empty_pop_pages;
+int pcpu_nr_empty_pop_pages[PCPU_NR_CHUNK_TYPES];
 
 /*
  * The number of populated pages in use by the allocator, protected by
@@ -193,7 +193,7 @@ static unsigned long pcpu_nr_populated;
 static void pcpu_balance_workfn(struct work_struct *work);
 static DECLARE_WORK(pcpu_balance_work, pcpu_balance_workfn);
 static bool pcpu_async_enabled __read_mostly;
-static bool pcpu_atomic_alloc_failed;
+static bool pcpu_atomic_alloc_failed[PCPU_NR_CHUNK_TYPES];
 
 static void pcpu_schedule_balance_work(void)
 {
@@ -627,7 +627,7 @@ static void pcpu_chunk_refresh_hint(struct pcpu_chunk *chunk)
 	 * at init and are special to serving reserved allocations.
 	 */
 	if (chunk != pcpu_reserved_chunk)
-		pcpu_nr_empty_pop_pages +=
+		pcpu_nr_empty_pop_pages[pcpu_chunk_type(chunk)] +=
 			(nr_empty_pop_pages - chunk->nr_empty_pop_pages);
 
 	chunk->nr_empty_pop_pages = nr_empty_pop_pages;
@@ -1292,7 +1292,7 @@ static void pcpu_chunk_populated(struct pcpu_chunk *chunk, int page_start,
 
 	if (!for_alloc) {
 		chunk->nr_empty_pop_pages += nr;
-		pcpu_nr_empty_pop_pages += nr;
+		pcpu_nr_empty_pop_pages[pcpu_chunk_type(chunk)] += nr;
 	}
 }
 
@@ -1316,7 +1316,7 @@ static void pcpu_chunk_depopulated(struct pcpu_chunk *chunk,
 	bitmap_clear(chunk->populated, page_start, nr);
 	chunk->nr_populated -= nr;
 	chunk->nr_empty_pop_pages -= nr;
-	pcpu_nr_empty_pop_pages -= nr;
+	pcpu_nr_empty_pop_pages[pcpu_chunk_type(chunk)] -= nr;
 	pcpu_nr_populated -= nr;
 }
 
@@ -1604,7 +1604,7 @@ area_found:
 		mutex_unlock(&pcpu_alloc_mutex);
 	}
 
-	if (pcpu_nr_empty_pop_pages < PCPU_EMPTY_POP_PAGES_LOW)
+	if (pcpu_nr_empty_pop_pages[type] < PCPU_EMPTY_POP_PAGES_LOW)
 		pcpu_schedule_balance_work();
 
 	/* clear the areas and return address relative to base address */
@@ -1635,7 +1635,7 @@ fail:
 	}
 	if (is_atomic) {
 		/* see the flag handling in pcpu_blance_workfn() */
-		pcpu_atomic_alloc_failed = true;
+		pcpu_atomic_alloc_failed[type] = true;
 		pcpu_schedule_balance_work();
 	} else {
 		mutex_unlock(&pcpu_alloc_mutex);
@@ -1766,13 +1766,13 @@ static void __pcpu_balance_workfn(enum pcpu_chunk_type type)
 	 * inefficient.
 	 */
 retry_pop:
-	if (pcpu_atomic_alloc_failed) {
+	if (pcpu_atomic_alloc_failed[type]) {
 		nr_to_pop = PCPU_EMPTY_POP_PAGES_HIGH;
 		/* best effort anyway, don't worry about synchronization */
-		pcpu_atomic_alloc_failed = false;
+		pcpu_atomic_alloc_failed[type] = false;
 	} else {
 		nr_to_pop = clamp(PCPU_EMPTY_POP_PAGES_HIGH -
-				  pcpu_nr_empty_pop_pages,
+				  pcpu_nr_empty_pop_pages[type],
 				  0, PCPU_EMPTY_POP_PAGES_HIGH);
 	}
 
@@ -2333,7 +2333,7 @@ int __init pcpu_setup_first_chunk(const struct pcpu_alloc_info *ai,
 
 	/* link the first chunk in */
 	pcpu_first_chunk = chunk;
-	pcpu_nr_empty_pop_pages = pcpu_first_chunk->nr_empty_pop_pages;
+	pcpu_nr_empty_pop_pages[PCPU_CHUNK_ROOT] = pcpu_first_chunk->nr_empty_pop_pages;
 	pcpu_chunk_relocate(pcpu_first_chunk, -1);
 
 	/* include all regions of the first chunk */
