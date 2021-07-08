@@ -26,11 +26,14 @@ static inline int parse_build_id(void *page_addr,
 	if (note_start + note_size > page_addr + PAGE_SIZE)
 		return -EINVAL;
 
-	while (note_offs + sizeof(Elf32_Nhdr) < note_size) {
+	while (note_offs < note_size &&
+	       note_size - note_offs > sizeof(Elf32_Nhdr)) {
 		Elf32_Nhdr *nhdr = (Elf32_Nhdr *)(note_start + note_offs);
 
 		if (nhdr->n_type == BUILD_ID &&
 		    nhdr->n_namesz == sizeof("GNU") &&
+		    note_size - note_offs - sizeof(*nhdr) >= sizeof("GNU") &&
+		    !memcmp(nhdr + 1, "GNU", sizeof("GNU")) &&
 		    nhdr->n_descsz > 0 &&
 		    nhdr->n_descsz <= BUILD_ID_SIZE_MAX) {
 			memcpy(build_id,
