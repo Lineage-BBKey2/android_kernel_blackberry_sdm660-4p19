@@ -137,6 +137,7 @@ static void dma_buf_release(struct dentry *dentry)
 	if (dmabuf->resv == (struct reservation_object *)&dmabuf[1])
 		reservation_object_fini(dmabuf->resv);
 
+	WARN_ON(!list_empty(&dmabuf->attachments));
 	module_put(dmabuf->owner);
 	dmabuf_dent_put(dmabuf);
 }
