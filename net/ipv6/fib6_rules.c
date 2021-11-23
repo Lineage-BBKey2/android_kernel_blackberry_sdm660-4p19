@@ -264,30 +264,36 @@ static int fib6_rule_action(struct fib_rule *rule, struct flowi *flp,
 	return __fib6_rule_action(rule, flp, flags, arg);
 }
 
-static bool fib6_rule_suppress(struct fib_rule *rule, struct fib_lookup_arg *arg)
+static bool fib6_rule_suppress(struct fib_rule *rule, int flags,
+			       struct fib_lookup_arg *arg)
 {
-	struct rt6_info *rt = (struct rt6_info *) arg->result;
-	struct net_device *dev = NULL;
+	struct rt6_info *rt = NULL;
+	const struct net_device *dev;
+	int plen;
 
-	if (rt->rt6i_idev)
-		dev = rt->rt6i_idev->dev;
+	if (arg->lookup_ptr == fib6_table_lookup) {
+		const struct fib6_result *res = arg->result;
 
-	/* do not accept result if the route does
-	 * not meet the required prefix length
-	 */
-	if (rt->rt6i_dst.plen <= rule->suppress_prefixlen)
-		goto suppress_route;
+		if (res->f6i == rule->fr_net->ipv6.fib6_null_entry)
+			return false;
 
-	/* do not accept result if the route uses a device
-	 * belonging to a forbidden interface group
-	 */
-	if (rule->suppress_ifgroup != -1 && dev && dev->group == rule->suppress_ifgroup)
-		goto suppress_route;
+		plen = res->f6i->fib6_dst.plen;
+		dev = res->nh ? res->nh->fib_nh_dev : NULL;
+	} else {
+		rt = arg->result;
+		plen = rt->rt6i_dst.plen;
+		dev = rt->rt6i_idev ? rt->rt6i_idev->dev : NULL;
+	}
 
-	return false;
+	if (plen > rule->suppress_prefixlen &&
+	    (rule->suppress_ifgroup == -1 || !dev ||
+	     dev->group != rule->suppress_ifgroup))
+		return false;
 
-suppress_route:
-	ip6_rt_put(rt);
+	if (rt) {
+		ip6_rt_put_flags(rt, flags);
+		arg->result = NULL;
+	}
 	return true;
 }
 
