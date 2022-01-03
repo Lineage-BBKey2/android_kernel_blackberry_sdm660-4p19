@@ -4600,7 +4600,11 @@ out_restore:
 	raw_local_irq_restore(flags);
 }
 
-/* Unregister and recycle a dynamically allocated key. */
+/*
+ * Unlink the key and its classes even if checking has stopped. The old
+ * lockdep tables use class indices, so class slots can only be reused
+ * when this build does not track dependency chains or lock statistics.
+ */
 void lockdep_unregister_key(struct lock_class_key *key)
 {
 	struct hlist_head *hash_head = keyhashentry(key);
@@ -4644,8 +4648,10 @@ void lockdep_unregister_key(struct lock_class_key *key)
 	graph_unlock();
 	raw_local_irq_restore(flags);
 
-	if (WARN_ON_ONCE(!found))
+	if (!found) {
+		WARN_ON_ONCE(READ_ONCE(debug_locks));
 		return;
+	}
 
 	/* The lookup and proc file readers use RCU-sched in this kernel. */
 	synchronize_sched();
