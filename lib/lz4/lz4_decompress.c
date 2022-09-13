@@ -138,7 +138,7 @@ static FORCE_INLINE void LZ4_memcpy_using_offset(BYTE *dstPtr,
  * does not know end of input
  * presumes input is well formed
  * note : will consume at least one byte */
-size_t read_long_length_no_check(const BYTE **pp)
+static size_t read_long_length_no_check(const BYTE **pp)
 {
 	size_t b, l = 0;
 	do {
@@ -928,7 +928,7 @@ static int LZ4_decompress_safe_withSmallPrefix(const char *source, char *dest,
 				      (BYTE *)dest - prefixSize, NULL, 0);
 }
 
-int LZ4_decompress_safe_forceExtDict(const char *source, char *dest,
+static int LZ4_decompress_safe_forceExtDict(const char *source, char *dest,
 				     int compressedSize, int maxOutputSize,
 				     const void *dictStart, size_t dictSize)
 {
