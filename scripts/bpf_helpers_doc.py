@@ -39,7 +39,7 @@ class Helper(object):
         Break down helper function protocol into smaller chunks: return type,
         name, distincts arguments.
         """
-        arg_re = re.compile('((const )?(struct )?(\w+|...))( (\**)(\w+))?$')
+        arg_re = re.compile('((const )?((?:struct|unsigned) )?(\w+|...))( (\**)(\w+))?$')
         res = {}
         proto_re = re.compile('(.+) (\**)(\w+)\(((([^,]+)(, )?){1,5})\)$')
 
@@ -87,7 +87,7 @@ class HeaderParser(object):
         #   - Same as above, with "const" and/or "struct" in front of type
         #   - "..." (undefined number of arguments, for bpf_trace_printk())
         # There is at least one term ("void"), and at most five arguments.
-        p = re.compile(' \* ?((.+) \**\w+\((((const )?(struct )?(\w+|\.\.\.)( \**\w+)?)(, )?){1,5}\))$')
+        p = re.compile(' \* ?((.+) \**\w+\((((const )?((?:struct|unsigned) )?(\w+|\.\.\.)( \**\w+)?)(, )?){1,5}\))$')
         capture = p.match(self.line)
         if not capture:
             raise NoHelperFound
@@ -525,7 +525,15 @@ class PrinterHelpers(Printer):
         print("Unrecognized type '%s', please add it to known types!" % t)
         sys.exit(1)
 
-    seen_helpers = set()
+    def __init__(self, helpers, filename):
+        super().__init__(helpers)
+        self.seen_helpers = set()
+        with open(filename) as reader:
+            mapper = reader.read().split('#define __BPF_FUNC_MAPPER(FN)', 1)[1]
+        names = re.findall(r'^\s*FN\((\w+)\)', mapper.split('/* */', 1)[0], re.M)
+        if not names or names[0] != 'unspec' or len(names) != len(set(names)):
+            raise ValueError('Invalid BPF helper mapper')
+        self.helper_ids = {'bpf_' + name: i for i, name in enumerate(names)}
 
     def print_one(self, helper):
         proto = helper.proto_break_down()
@@ -569,7 +577,7 @@ class PrinterHelpers(Printer):
             comma = ', '
             print(one_arg, end='')
 
-        print(') = (void *) %d;' % len(self.seen_helpers))
+        print(') = (void *) %d;' % self.helper_ids[proto['name']])
         print('')
 
 ###############################################################################
@@ -601,7 +609,7 @@ headerParser.run()
 
 # Print formatted output to standard output.
 if args.header:
-    printer = PrinterHelpers(headerParser.helpers)
+    printer = PrinterHelpers(headerParser.helpers, args.filename)
 else:
     printer = PrinterRST(headerParser.helpers)
 printer.print_all()
