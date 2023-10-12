@@ -153,19 +153,24 @@ static inline int htab_lock_bucket(const struct bpf_htab *htab,
 				   struct bucket *b, u32 hash,
 				   unsigned long *pflags)
 {
-	unsigned long flags;
+	bool raw_lock = htab_use_raw_lock(htab);
+	unsigned long flags = 0;
 
 	hash = hash & min_t(u32, HASHTAB_MAP_LOCK_MASK, htab->n_buckets - 1);
 
 	migrate_disable();
+	if (raw_lock)
+		local_irq_save(flags);
 	if (unlikely(__this_cpu_inc_return(*(htab->map_locked[hash])) != 1)) {
 		__this_cpu_dec(*(htab->map_locked[hash]));
+		if (raw_lock)
+			local_irq_restore(flags);
 		migrate_enable();
 		return -EBUSY;
 	}
 
-	if (htab_use_raw_lock(htab))
-		raw_spin_lock_irqsave(&b->raw_lock, flags);
+	if (raw_lock)
+		raw_spin_lock(&b->raw_lock);
 	else
 		spin_lock_irqsave(&b->lock, flags);
 	*pflags = flags;
@@ -177,12 +182,16 @@ static inline void htab_unlock_bucket(const struct bpf_htab *htab,
 				      struct bucket *b, u32 hash,
 				      unsigned long flags)
 {
+	bool raw_lock = htab_use_raw_lock(htab);
+
 	hash = hash & min_t(u32, HASHTAB_MAP_LOCK_MASK, htab->n_buckets - 1);
-	if (htab_use_raw_lock(htab))
-		raw_spin_unlock_irqrestore(&b->raw_lock, flags);
+	if (raw_lock)
+		raw_spin_unlock(&b->raw_lock);
 	else
 		spin_unlock_irqrestore(&b->lock, flags);
 	__this_cpu_dec(*(htab->map_locked[hash]));
+	if (raw_lock)
+		local_irq_restore(flags);
 	migrate_enable();
 }
 
