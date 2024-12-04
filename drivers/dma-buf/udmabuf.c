@@ -167,13 +167,15 @@ static long udmabuf_create(const struct udmabuf_create_list *head,
 			goto err;
 		if (!shmem_mapping(file_inode(memfd)->i_mapping))
 			goto err;
+		/* Serialize the seal check and page lookup with memfd_add_seals(). */
+		inode_lock_shared(file_inode(memfd));
 		seals = memfd_fcntl(memfd, F_GET_SEALS, 0);
 		if (seals == -EINVAL)
-			goto err;
+			goto unlock;
 		ret = -EINVAL;
 		if ((seals & SEALS_WANTED) != SEALS_WANTED ||
 		    (seals & SEALS_DENIED) != 0)
-			goto err;
+			goto unlock;
 		pgoff = list[i].offset >> PAGE_SHIFT;
 		pgcnt = list[i].size   >> PAGE_SHIFT;
 		for (pgidx = 0; pgidx < pgcnt; pgidx++) {
@@ -181,10 +183,11 @@ static long udmabuf_create(const struct udmabuf_create_list *head,
 				file_inode(memfd)->i_mapping, pgoff + pgidx);
 			if (IS_ERR(page)) {
 				ret = PTR_ERR(page);
-				goto err;
+				goto unlock;
 			}
 			ubuf->pages[pgbuf++] = page;
 		}
+		inode_unlock_shared(file_inode(memfd));
 		fput(memfd);
 		memfd = NULL;
 	}
@@ -205,6 +208,8 @@ static long udmabuf_create(const struct udmabuf_create_list *head,
 		flags |= O_CLOEXEC;
 	return dma_buf_fd(buf, flags);
 
+unlock:
+	inode_unlock_shared(file_inode(memfd));
 err:
 	while (pgbuf > 0)
 		put_page(ubuf->pages[--pgbuf]);
