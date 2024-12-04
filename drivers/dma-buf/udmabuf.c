@@ -206,7 +206,10 @@ static long udmabuf_create(const struct udmabuf_create_list *head,
 	flags = 0;
 	if (head->flags & UDMABUF_FLAGS_CLOEXEC)
 		flags |= O_CLOEXEC;
-	return dma_buf_fd(buf, flags);
+	ret = dma_buf_fd(buf, flags);
+	if (ret < 0)
+		dma_buf_put(buf);
+	return ret;
 
 unlock:
 	inode_unlock_shared(file_inode(memfd));
