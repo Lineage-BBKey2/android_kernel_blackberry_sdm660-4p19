@@ -31,13 +31,9 @@ static const char *get_memfd_name(struct file *file)
 	return file_name;
 }
 
-static long get_name(struct file *file, void __user *name)
+static long get_name(const char *file_name, void __user *name)
 {
-	const char *file_name = get_memfd_name(file);
 	size_t len;
-
-	if (!file_name)
-		return -EINVAL;
 
 	/* Strip MEMFD_PREFIX to retain compatibility with ashmem driver. */
 	file_name = &file_name[MEMFD_PREFIX_LEN];
@@ -123,8 +119,12 @@ static long set_prot_mask(struct file *file, unsigned long prot)
  */
 long memfd_ashmem_shim_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
+	const char *file_name = get_memfd_name(file);
 	long ret = -ENOTTY;
 	unsigned long inode_nr;
+
+	if (!file_name)
+		return -ENOTTY;
 
 	switch (cmd) {
 	/*
@@ -150,7 +150,7 @@ long memfd_ashmem_shim_ioctl(struct file *file, unsigned int cmd, unsigned long 
 		ret = -EINVAL;
 		break;
 	case ASHMEM_GET_NAME:
-		ret = get_name(file, (void __user *)arg);
+		ret = get_name(file_name, (void __user *)arg);
 		break;
 	case ASHMEM_GET_SIZE:
 		ret = i_size_read(file_inode(file));

@@ -85,6 +85,10 @@ static struct vfsmount *shm_mnt;
 
 #include "internal.h"
 
+#ifdef CONFIG_MEMFD_ASHMEM_SHIM
+#include "memfd-ashmem-shim.h"
+#endif
+
 #define BLOCKS_PER_PAGE  (PAGE_SIZE/512)
 #define VM_ACCT(size)    (PAGE_ALIGN(size) >> PAGE_SHIFT)
 
@@ -3766,6 +3770,32 @@ static const struct address_space_operations shmem_aops = {
 	.error_remove_page = generic_error_remove_page,
 };
 
+#ifdef CONFIG_MEMFD_ASHMEM_SHIM
+static long shmem_memfd_ashmem_ioctl(struct file *file, unsigned int cmd,
+				    unsigned long arg)
+{
+	/* Only the internal shmem mount contains the anonymous memfd names. */
+	if (file->f_path.mnt != shm_mnt)
+		return -ENOTTY;
+
+	return memfd_ashmem_shim_ioctl(file, cmd, arg);
+}
+
+#ifdef CONFIG_COMPAT
+static long shmem_memfd_ashmem_compat_ioctl(struct file *file, unsigned int cmd,
+					   unsigned long arg)
+{
+	long ret;
+
+	if (file->f_path.mnt != shm_mnt)
+		return -ENOIOCTLCMD;
+
+	ret = memfd_ashmem_shim_compat_ioctl(file, cmd, arg);
+	return ret == -ENOTTY ? -ENOIOCTLCMD : ret;
+}
+#endif
+#endif
+
 static const struct file_operations shmem_file_operations = {
 	.mmap		= shmem_mmap,
 	.get_unmapped_area = shmem_get_unmapped_area,
@@ -3777,6 +3807,12 @@ static const struct file_operations shmem_file_operations = {
 	.splice_read	= generic_file_splice_read,
 	.splice_write	= iter_file_splice_write,
 	.fallocate	= shmem_fallocate,
+#endif
+#ifdef CONFIG_MEMFD_ASHMEM_SHIM
+	.unlocked_ioctl	= shmem_memfd_ashmem_ioctl,
+#ifdef CONFIG_COMPAT
+	.compat_ioctl	= shmem_memfd_ashmem_compat_ioctl,
+#endif
 #endif
 };
 
