@@ -1987,6 +1987,19 @@ static int backtrack_insn(struct bpf_verifier_env *env, int idx,
 		}
 		*stack_mask |= 1ull << spi;
 	} else if (class == BPF_STX || class == BPF_ST) {
+		/* An atomic can depend on the previous stack value even for a
+		 * store, and a fetch also defines a result register. This
+		 * backtracker has no stack access history for indirect
+		 * addresses. Use its conservative precision fallback whenever
+		 * one of those values matters.
+		 */
+		if (class == BPF_STX && BPF_MODE(insn->code) == BPF_ATOMIC) {
+			int load_reg = insn_def_regno(insn);
+
+			if (*stack_mask ||
+			    (load_reg >= 0 && (*reg_mask & (1U << load_reg))))
+				return -ENOTSUPP;
+		}
 		if (*reg_mask & dreg)
 			/* stx & st shouldn't be using _scalar_ dst_reg
 			 * to access memory. It means backtracking
