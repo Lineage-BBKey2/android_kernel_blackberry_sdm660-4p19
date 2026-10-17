@@ -288,9 +288,6 @@ int bpf_local_storage_alloc(void *owner,
 	raw_spin_lock_init(&storage->lock);
 	storage->owner = owner;
 
-	bpf_selem_link_storage_nolock(storage, first_selem);
-	bpf_selem_link_map(smap, first_selem);
-
 	owner_storage_ptr =
 		(struct bpf_local_storage **)owner_storage(smap, owner);
 	/* Publish storage to the owner.
@@ -305,19 +302,20 @@ int bpf_local_storage_alloc(void *owner,
 	 */
 	prev_storage = cmpxchg(owner_storage_ptr, NULL, storage);
 	if (unlikely(prev_storage)) {
-		bpf_selem_unlink_map(first_selem);
 		err = -EAGAIN;
 		goto uncharge;
-
-		/* Note that even first_selem was linked to smap's
-		 * bucket->list, first_selem can be freed immediately
-		 * (instead of kfree_rcu) because
-		 * bpf_local_storage_map_free() does a
-		 * synchronize_rcu() before walking the bucket->list.
-		 * Hence, no one is accessing selem from the
-		 * bucket->list under rcu_read_lock().
-		 */
 	}
+
+	/*
+	 * A reader of the owner sees an empty list until the first element
+	 * is on the map list. A map iterator skips the element until its
+	 * local_storage pointer is set. Keep the normal storage-to-bucket
+	 * lock order while completing publication.
+	 */
+	raw_spin_lock_bh(&storage->lock);
+	bpf_selem_link_map(smap, first_selem);
+	bpf_selem_link_storage_nolock(storage, first_selem);
+	raw_spin_unlock_bh(&storage->lock);
 
 	return 0;
 
