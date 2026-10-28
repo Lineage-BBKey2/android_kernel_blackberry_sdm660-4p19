@@ -34,6 +34,25 @@ int eth_platform_get_mac_address(struct device *dev, u8 *mac_addr);
 unsigned char *arch_get_platform_mac_address(void);
 u32 eth_get_headlen(void *data, unsigned int max_len);
 __be16 eth_type_trans(struct sk_buff *skb, struct net_device *dev);
+
+/**
+ * eth_type_trans_careful - set the protocol of an skb from the stack
+ * @skb: buffer whose Ethernet header may not be linear
+ * @dev: receiving network device
+ *
+ * Return: true if the Ethernet header was consumed and the protocol set.
+ * If false, the caller still owns @skb.
+ */
+static inline bool eth_type_trans_careful(struct sk_buff *skb,
+					 struct net_device *dev)
+{
+	if (unlikely(!pskb_may_pull(skb, ETH_HLEN)))
+		return false;
+
+	skb->protocol = eth_type_trans(skb, dev);
+	return true;
+}
+
 extern const struct header_ops eth_header_ops;
 
 int eth_header(struct sk_buff *skb, struct net_device *dev, unsigned short type,
