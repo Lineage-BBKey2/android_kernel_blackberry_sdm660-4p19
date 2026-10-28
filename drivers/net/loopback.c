@@ -86,7 +86,11 @@ static netdev_tx_t loopback_xmit(struct sk_buff *skb,
 	 */
 	skb_dst_force(skb);
 
-	skb->protocol = eth_type_trans(skb, dev);
+	if (unlikely(!eth_type_trans_careful(skb, dev))) {
+		atomic_long_inc(&dev->tx_dropped);
+		kfree_skb(skb);
+		return NETDEV_TX_OK;
+	}
 
 	len = skb->len;
 	if (likely(netif_rx(skb) == NET_RX_SUCCESS))
