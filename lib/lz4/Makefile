@@ -1,5 +1,6 @@
 ccflags-y += -O3
 CFLAGS_lz4_compress.o += -I$(srctree)/lib/lz4/freestanding
+CFLAGS_lz4_decompress.o += -I$(srctree)/lib/lz4/freestanding
 
 obj-$(CONFIG_LZ4_COMPRESS) += lz4_compress.o
 obj-$(CONFIG_LZ4HC_COMPRESS) += lz4hc_compress.o
