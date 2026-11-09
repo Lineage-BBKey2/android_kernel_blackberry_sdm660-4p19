@@ -1265,7 +1265,7 @@ int stmpe_inject_key(struct stmpe_keypad *keypad, uint8_t key,
 			return 0;
 	}
 #ifdef CONFIG_CKB_MASK_KEY
-	printk("stmpe_inject_key, %d %d\n", key, type); // MODIFIED by hongwei.tian, 2017-02-24,BUG-4265419
+	pr_debug("stmpe_inject_key, %d %d\n", key, type);
 	if (key >= 16 && key <= 25) {
 		fts_navkey_ignore();
 		if (type == 1) {
