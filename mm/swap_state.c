@@ -114,7 +114,7 @@ void show_swap_cache_info(void)
  */
 int __add_to_swap_cache(struct page *page, swp_entry_t entry, void **shadowp)
 {
-	int error, i, nr = hpage_nr_pages(page);
+	int error = 0, i, nr = hpage_nr_pages(page);
 	struct address_space *address_space;
 	pgoff_t idx = swp_offset(entry);
 
@@ -133,20 +133,27 @@ int __add_to_swap_cache(struct page *page, swp_entry_t entry, void **shadowp)
 		struct radix_tree_node *node;
 
 		set_page_private(page + i, entry.val + i);
-		error = __radix_tree_create(&address_space->i_pages,
-					    idx + i, 0, &node, &slot);
-		if (unlikely(error))
-			break;
-
-		item = radix_tree_deref_slot_protected(slot,
-				&address_space->i_pages.xa_lock);
-		if (WARN_ON_ONCE(item && !radix_tree_exceptional_entry(item))) {
+		/*
+		 * __radix_tree_create() is private to lib/radix-tree.c since
+		 * the XArray conversion: replace a shadow in place, otherwise
+		 * insert into the (preloaded) tree.
+		 */
+		item = __radix_tree_lookup(&address_space->i_pages,
+					   idx + i, &node, &slot);
+		if (WARN_ON_ONCE(item && !xa_is_value(item))) {
 			error = -EEXIST;
 			break;
 		}
 
-		__radix_tree_replace(&address_space->i_pages, node, slot,
-				     page + i, NULL);
+		if (item) {
+			__radix_tree_replace(&address_space->i_pages, node,
+					     slot, page + i, NULL);
+		} else {
+			error = radix_tree_insert(&address_space->i_pages,
+						  idx + i, page + i);
+			if (unlikely(error))
+				break;
+		}
 
 		if (shadowp) {
 			VM_BUG_ON(i);
@@ -204,7 +211,7 @@ void __delete_from_swap_cache(struct page *page, void *shadow)
 	VM_BUG_ON_PAGE(!PageLocked(page), page);
 	VM_BUG_ON_PAGE(!PageSwapCache(page), page);
 	VM_BUG_ON_PAGE(PageWriteback(page), page);
-	VM_BUG_ON(shadow && !radix_tree_exceptional_entry(shadow));
+	VM_BUG_ON(shadow && !xa_is_value(shadow));
 
 	entry.val = page_private(page);
 	address_space = swap_address_space(entry);
@@ -329,7 +336,7 @@ void clear_shadow_from_swap_cache(int type, unsigned long begin,
 				break;
 			item = radix_tree_deref_slot_protected(slot,
 					&address_space->i_pages.xa_lock);
-			if (radix_tree_exceptional_entry(item))
+			if (xa_is_value(item))
 				radix_tree_iter_delete(&address_space->i_pages,
 						       &iter, slot);
 		}
@@ -699,7 +706,8 @@ int init_swap_address_space(unsigned int type, unsigned long nr_pages)
 		return -ENOMEM;
 	for (i = 0; i < nr; i++) {
 		space = spaces + i;
-		xa_init_flags(&space->i_pages, XA_FLAGS_LOCK_IRQ);
+		xa_init_flags(&space->i_pages, XA_FLAGS_LOCK_IRQ |
+			      GFP_ATOMIC | __GFP_NOWARN);
 		atomic_set(&space->i_mmap_writable, 0);
 		space->a_ops = &swap_aops;
 		/* swap cache doesn't use writeback related tags */
