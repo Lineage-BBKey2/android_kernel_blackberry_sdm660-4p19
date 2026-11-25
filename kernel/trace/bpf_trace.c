@@ -1149,6 +1149,9 @@ BPF_CALL_3(bpf_d_path, struct path *, path, char *, buf, u32, sz)
 	if (len < 0)
 		return len;
 
+	if (!copy.mnt || !copy.dentry)
+		return -EFAULT;
+
 	p = d_path(&copy, buf, sz);
 	if (IS_ERR(p)) {
 		len = PTR_ERR(p);
