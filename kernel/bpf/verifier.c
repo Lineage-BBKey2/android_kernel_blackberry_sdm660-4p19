@@ -11332,6 +11332,10 @@ static int convert_ctx_accesses(struct bpf_verifier_env *env)
 			   insn->code == (BPF_ST | BPF_MEM | BPF_DW)) {
 			type = BPF_WRITE;
 			ctx_access = BPF_CLASS(insn->code) == BPF_STX;
+		} else if (insn->code == (BPF_STX | BPF_ATOMIC | BPF_W) ||
+			   insn->code == (BPF_STX | BPF_ATOMIC | BPF_DW)) {
+			type = BPF_WRITE;
+			ctx_access = false;
 		} else {
 			continue;
 		}
