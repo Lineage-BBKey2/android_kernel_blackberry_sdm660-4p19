@@ -5,6 +5,7 @@
 #include <linux/bpfilter.h>
 #include <uapi/linux/bpf.h>
 #include <linux/wait.h>
+#include <linux/sched/signal.h>
 #include <linux/kmod.h>
 #include <linux/fs.h>
 #include <linux/file.h>
