@@ -483,10 +483,15 @@ void bpf_map_free_id(struct bpf_map *map, bool do_idr_lock)
 static void bpf_map_save_memcg(struct bpf_map *map)
 {
 #ifdef CONFIG_MEMCG_KMEM
-	/* These maps allocate entries only from the syscall update path. */
+	/*
+	 * DEVMAP, DEVMAP_HASH and CPUMAP allocate entries from the syscall
+	 * path. LPM trie also allocates from BPF programs running in tasks
+	 * or while serving a softirq.
+	 */
 	if (map->map_type == BPF_MAP_TYPE_DEVMAP ||
 	    map->map_type == BPF_MAP_TYPE_DEVMAP_HASH ||
-	    map->map_type == BPF_MAP_TYPE_CPUMAP)
+	    map->map_type == BPF_MAP_TYPE_CPUMAP ||
+	    map->map_type == BPF_MAP_TYPE_LPM_TRIE)
 		map->memcg = get_mem_cgroup_from_mm(current->mm);
 	else
 		map->memcg = NULL;
