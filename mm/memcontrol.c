@@ -2708,6 +2708,76 @@ void __memcg_kmem_uncharge(struct mem_cgroup *memcg, unsigned int nr_pages)
 		page_counter_uncharge(&memcg->memsw, nr_pages);
 }
 
+/*
+ * Charge pages for the total bytes in this cgroup, not for each percpu
+ * allocation. Reserve any new pages outside the lock because charging can
+ * reclaim. Recheck the byte total before publishing the allocation.
+ */
+int memcg_percpu_charge(size_t bytes, gfp_t gfp, struct mem_cgroup **owner)
+{
+	struct mem_cgroup *memcg;
+	unsigned int reserved = 0, pages;
+	unsigned long flags;
+	int ret;
+
+	if (!(gfp & __GFP_ACCOUNT) || !memcg_kmem_enabled() ||
+	    !memcg_kmem_chargeable())
+		return 0;
+
+	memcg = get_mem_cgroup_from_current();
+	if (mem_cgroup_is_root(memcg) ||
+	    READ_ONCE(memcg->kmem_state) != KMEM_ONLINE) {
+		mem_cgroup_put(memcg);
+		return 0;
+	}
+
+	for (;;) {
+		spin_lock_irqsave(&memcg->percpu_charge_lock, flags);
+		pages = DIV_ROUND_UP_ULL(memcg->percpu_bytes + bytes, PAGE_SIZE) -
+			DIV_ROUND_UP_ULL(memcg->percpu_bytes, PAGE_SIZE);
+		if (pages <= reserved) {
+			memcg->percpu_bytes += bytes;
+			spin_unlock_irqrestore(&memcg->percpu_charge_lock, flags);
+			if (reserved > pages)
+				__memcg_kmem_uncharge(memcg, reserved - pages);
+			*owner = memcg;
+			return 0;
+		}
+		spin_unlock_irqrestore(&memcg->percpu_charge_lock, flags);
+
+		ret = __memcg_kmem_charge(memcg, gfp, pages - reserved);
+		if (ret) {
+			if (reserved)
+				__memcg_kmem_uncharge(memcg, reserved);
+			mem_cgroup_put(memcg);
+			return ret;
+		}
+		reserved = pages;
+	}
+}
+
+void memcg_percpu_uncharge(struct mem_cgroup *owner, size_t bytes)
+{
+	u64 old_bytes;
+	unsigned int pages;
+	unsigned long flags;
+
+	/*
+	 * Keep the original CSS until free. Its parent counters already
+	 * include the charge if v1 hierarchical accounting is enabled.
+	 */
+	spin_lock_irqsave(&owner->percpu_charge_lock, flags);
+	old_bytes = owner->percpu_bytes;
+	owner->percpu_bytes -= bytes;
+	pages = DIV_ROUND_UP_ULL(old_bytes, PAGE_SIZE) -
+		DIV_ROUND_UP_ULL(owner->percpu_bytes, PAGE_SIZE);
+	spin_unlock_irqrestore(&owner->percpu_charge_lock, flags);
+
+	if (pages)
+		__memcg_kmem_uncharge(owner, pages);
+	mem_cgroup_put(owner);
+}
+
 /**
  * __memcg_kmem_charge_page: charge a kmem page to the current memory cgroup
  * @page: page to charge
@@ -4594,6 +4664,7 @@ static struct mem_cgroup *mem_cgroup_alloc(void)
 	memcg->socket_pressure = jiffies;
 #ifdef CONFIG_MEMCG_KMEM
 	memcg->kmemcg_id = -1;
+	spin_lock_init(&memcg->percpu_charge_lock);
 #endif
 #ifdef CONFIG_CGROUP_WRITEBACK
 	INIT_LIST_HEAD(&memcg->cgwb_list);

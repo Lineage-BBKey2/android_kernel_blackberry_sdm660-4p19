@@ -292,6 +292,8 @@ struct mem_cgroup {
         /* Index in the kmem_cache->memcg_params.memcg_caches array */
 	int kmemcg_id;
 	enum memcg_kmem_state kmem_state;
+	spinlock_t percpu_charge_lock;
+	u64 percpu_bytes;
 	struct list_head kmem_caches;
 #endif
 
@@ -1448,6 +1450,8 @@ int __memcg_kmem_charge(struct mem_cgroup *memcg, gfp_t gfp,
 void __memcg_kmem_uncharge(struct mem_cgroup *memcg, unsigned int nr_pages);
 int __memcg_kmem_charge_page(struct page *page, gfp_t gfp, int order);
 void __memcg_kmem_uncharge_page(struct page *page, int order);
+int memcg_percpu_charge(size_t bytes, gfp_t gfp, struct mem_cgroup **owner);
+void memcg_percpu_uncharge(struct mem_cgroup *owner, size_t bytes);
 
 extern struct static_key_false memcg_kmem_enabled_key;
 extern struct workqueue_struct *memcg_kmem_cache_wq;
