@@ -405,7 +405,7 @@ __cpu_map_entry_alloc(struct bpf_map *map, struct bpf_cpumap_val *value,
 	if (!rcpu->queue)
 		goto free_bulkq;
 
-	err = ptr_ring_init(rcpu->queue, value->qsize, gfp);
+	err = bpf_map_ptr_ring_init(map, rcpu->queue, value->qsize, gfp);
 	if (err)
 		goto free_queue;
 

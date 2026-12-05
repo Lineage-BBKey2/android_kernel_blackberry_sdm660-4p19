@@ -30,6 +30,7 @@
 #include <linux/pgtable.h>
 #include <linux/bpf_lsm.h>
 #include <linux/poll.h>
+#include <linux/ptr_ring.h>
 #include <linux/bpf-netns.h>
 #include <linux/rcupdate_trace.h>
 
@@ -499,28 +500,61 @@ static void bpf_map_release_memcg(struct bpf_map *map)
 #endif
 }
 
+#ifdef CONFIG_MEMCG_KMEM
+static struct mem_cgroup *bpf_map_memcg_enter(const struct bpf_map *map,
+					     struct mem_cgroup **saved)
+{
+	struct mem_cgroup *memcg = map->memcg;
+
+	if (!memcg || memcg_kmem_bypass())
+		return NULL;
+
+	/* The map pins the owner CSS and its accounting ancestors. */
+	while (memcg && !css_tryget_online(&memcg->css))
+		memcg = parent_mem_cgroup(memcg);
+	if (memcg)
+		*saved = set_active_memcg(memcg);
+	return memcg;
+}
+
+static void bpf_map_memcg_exit(struct mem_cgroup *memcg,
+			       struct mem_cgroup *saved)
+{
+	set_active_memcg(saved);
+	mem_cgroup_put(memcg);
+}
+#endif
+
 void *bpf_map_kmalloc_node(const struct bpf_map *map, size_t size, gfp_t flags,
 			   int node)
 {
 #ifdef CONFIG_MEMCG_KMEM
-	struct mem_cgroup *memcg = map->memcg;
-	struct mem_cgroup *old_memcg;
+	struct mem_cgroup *saved, *memcg = bpf_map_memcg_enter(map, &saved);
 	void *ptr;
 
-	if (memcg && !memcg_kmem_bypass()) {
-		/* The map pins the owner CSS and its accounting ancestors. */
-		while (memcg && !css_tryget_online(&memcg->css))
-			memcg = parent_mem_cgroup(memcg);
-		if (memcg) {
-			old_memcg = set_active_memcg(memcg);
-			ptr = kmalloc_node(size, flags | __GFP_ACCOUNT, node);
-			set_active_memcg(old_memcg);
-			mem_cgroup_put(memcg);
-			return ptr;
-		}
+	if (memcg) {
+		ptr = kmalloc_node(size, flags | __GFP_ACCOUNT, node);
+		bpf_map_memcg_exit(memcg, saved);
+		return ptr;
 	}
 #endif
 	return kmalloc_node(size, flags, node);
+}
+
+int bpf_map_ptr_ring_init(const struct bpf_map *map, struct ptr_ring *ring,
+			  int size, gfp_t flags)
+{
+#ifdef CONFIG_MEMCG_KMEM
+	struct mem_cgroup *saved, *memcg = bpf_map_memcg_enter(map, &saved);
+	int ret;
+
+	if (memcg) {
+		ret = ptr_ring_init(ring, size, flags | __GFP_ACCOUNT);
+		bpf_map_memcg_exit(memcg, saved);
+		return ret;
+	}
+#endif
+	return ptr_ring_init(ring, size, flags);
 }
 
 /* called from workqueue */
