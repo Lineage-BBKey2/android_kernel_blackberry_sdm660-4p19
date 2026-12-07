@@ -502,8 +502,29 @@ static struct dma_buf *system_heap_allocate(struct dma_heap *heap,
 	return system_heap_do_allocate(heap, len, fd_flags, heap_flags, false);
 }
 
+static long system_heap_get_pool_size(struct dma_heap *heap)
+{
+	unsigned long pages = 0;
+	int i;
+
+	for (i = 0; i < NUM_ORDERS; i++) {
+		struct dmabuf_page_pool *pool = pools[i];
+		unsigned long count;
+
+		mutex_lock(&pool->mutex);
+		count = (unsigned long)pool->count[POOL_LOWPAGE] +
+			pool->count[POOL_HIGHPAGE];
+		mutex_unlock(&pool->mutex);
+
+		pages += count << pool->order;
+	}
+
+	return pages << PAGE_SHIFT;
+}
+
 static const struct dma_heap_ops system_heap_ops = {
 	.allocate = system_heap_allocate,
+	.get_pool_size = system_heap_get_pool_size,
 };
 
 static struct dma_buf *system_uncached_heap_allocate(struct dma_heap *heap,
