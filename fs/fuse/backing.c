@@ -1068,10 +1068,13 @@ ssize_t fuse_backing_mmap(struct file *file, struct vm_area_struct *vma)
 
 	ret = call_mmap(vma->vm_file, vma);
 
-	if (ret)
-		fput(backing_file);
-	else
+	if (ret) {
+		if (vma->vm_file)
+			fput(vma->vm_file);
+		vma->vm_file = file;
+	} else {
 		fput(file);
+	}
 
 	if (file->f_flags & O_NOATIME)
 		return ret;

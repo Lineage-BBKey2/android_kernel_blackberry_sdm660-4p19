@@ -185,10 +185,13 @@ ssize_t fuse_passthrough_mmap(struct file *file, struct vm_area_struct *vma)
 	ret = call_mmap(vma->vm_file, vma);
 	revert_creds(old_cred);
 
-	if (ret)
-		fput(passthrough_filp);
-	else
+	if (ret) {
+		if (vma->vm_file)
+			fput(vma->vm_file);
+		vma->vm_file = file;
+	} else {
 		fput(file);
+	}
 
 	fuse_file_accessed(file, passthrough_filp);
 

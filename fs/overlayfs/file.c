@@ -322,8 +322,9 @@ static int ovl_mmap(struct file *file, struct vm_area_struct *vma)
 	ovl_revert_creds(old_cred);
 
 	if (ret) {
-		/* Drop reference count from new vm_file value */
-		fput(realfile);
+		if (vma->vm_file)
+			fput(vma->vm_file);
+		vma->vm_file = file;
 	} else {
 		/* Drop reference count from previous vm_file value */
 		fput(file);
