@@ -4674,6 +4674,8 @@ static bool should_abort_scan(struct lruvec *lruvec, unsigned long seq,
 
 static void lru_gen_shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc)
 {
+	struct reclaim_state reclaim_state = {};
+	bool use_local_reclaim_state = !current->reclaim_state;
 	struct blk_plug plug;
 	long scanned = 0;
 	bool need_aging = false;
@@ -4682,6 +4684,10 @@ static void lru_gen_shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc
 	DEFINE_MAX_SEQ(lruvec);
 
 	blk_start_plug(&plug);
+
+	/* Memcg limit reclaim can reach here without a reclaim state. */
+	if (use_local_reclaim_state)
+		current->reclaim_state = &reclaim_state;
 
 	set_mm_walk(lruvec_pgdat(lruvec));
 
@@ -4719,6 +4725,8 @@ static void lru_gen_shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc
 		sc->memcgs_need_aging = false;
 done:
 	clear_mm_walk();
+	if (use_local_reclaim_state)
+		current->reclaim_state = NULL;
 
 	blk_finish_plug(&plug);
 }
