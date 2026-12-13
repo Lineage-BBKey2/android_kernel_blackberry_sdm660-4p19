@@ -550,6 +550,7 @@ static int lpi_pinctrl_probe(struct platform_device *pdev)
 	if (!state)
 		return -ENOMEM;
 
+	mutex_init(&state->lpi_mutex);
 	platform_set_drvdata(pdev, state);
 
 	state->dev = &pdev->dev;
