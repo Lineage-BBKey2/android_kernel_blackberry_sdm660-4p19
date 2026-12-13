@@ -236,10 +236,19 @@ void ol_txrx_update_last_real_peer(struct cdp_pdev *ppdev, void *pvdev,
 				   uint8_t *peer_id, bool restore_last_peer);
 #endif
 
-#if defined(FEATURE_TSO) && defined(FEATURE_TSO_DEBUG)
-void ol_txrx_stats_display_tso(ol_txrx_pdev_handle pdev);
+#if defined(FEATURE_TSO)
 void ol_txrx_tso_stats_init(ol_txrx_pdev_handle pdev);
 void ol_txrx_tso_stats_deinit(ol_txrx_pdev_handle pdev);
+#else
+static inline
+void ol_txrx_tso_stats_init(ol_txrx_pdev_handle pdev) {}
+
+static inline
+void ol_txrx_tso_stats_deinit(ol_txrx_pdev_handle pdev) {}
+#endif
+
+#if defined(FEATURE_TSO) && defined(FEATURE_TSO_DEBUG)
+void ol_txrx_stats_display_tso(ol_txrx_pdev_handle pdev);
 void ol_txrx_tso_stats_clear(ol_txrx_pdev_handle pdev);
 #else
 static inline
@@ -247,12 +256,6 @@ void ol_txrx_stats_display_tso(ol_txrx_pdev_handle pdev)
 {
 	ol_txrx_err("TSO is not supported\n");
 }
-
-static inline
-void ol_txrx_tso_stats_init(ol_txrx_pdev_handle pdev) {}
-
-static inline
-void ol_txrx_tso_stats_deinit(ol_txrx_pdev_handle pdev) {}
 
 static inline
 void ol_txrx_tso_stats_clear(ol_txrx_pdev_handle pdev) {}

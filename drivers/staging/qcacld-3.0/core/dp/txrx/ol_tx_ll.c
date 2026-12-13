@@ -471,12 +471,12 @@ uint32_t ol_tx_tso_get_stats_idx(struct ol_txrx_pdev_t *pdev)
 {
 	uint32_t msdu_stats_idx = 0;
 
-	qdf_spin_lock_bh(&pdev->stats.pub.tx.tso.tso_stats_lock);
+	qdf_spin_lock_bh(&pdev->tso_stats_lock);
 	msdu_stats_idx = pdev->stats.pub.tx.tso.tso_info.tso_msdu_idx;
 	pdev->stats.pub.tx.tso.tso_info.tso_msdu_idx++;
 	pdev->stats.pub.tx.tso.tso_info.tso_msdu_idx &=
 					NUM_MAX_TSO_MSDUS_MASK;
-	qdf_spin_unlock_bh(&pdev->stats.pub.tx.tso.tso_stats_lock);
+	qdf_spin_unlock_bh(&pdev->tso_stats_lock);
 
 	TXRX_STATS_TSO_RESET_MSDU(pdev, msdu_stats_idx);
 
@@ -690,17 +690,19 @@ void ol_tso_num_seg_list_deinit(struct ol_txrx_pdev_t *pdev)
 }
 #endif /* FEATURE_TSO */
 
-#if defined(FEATURE_TSO) && defined(FEATURE_TSO_DEBUG)
+#if defined(FEATURE_TSO)
 void ol_txrx_tso_stats_init(ol_txrx_pdev_handle pdev)
 {
-	qdf_spinlock_create(&pdev->stats.pub.tx.tso.tso_stats_lock);
+	qdf_spinlock_create(&pdev->tso_stats_lock);
 }
 
 void ol_txrx_tso_stats_deinit(ol_txrx_pdev_handle pdev)
 {
-	qdf_spinlock_destroy(&pdev->stats.pub.tx.tso.tso_stats_lock);
+	qdf_spinlock_destroy(&pdev->tso_stats_lock);
 }
+#endif /* FEATURE_TSO */
 
+#if defined(FEATURE_TSO) && defined(FEATURE_TSO_DEBUG)
 void ol_txrx_stats_display_tso(ol_txrx_pdev_handle pdev)
 {
 	int msdu_idx;

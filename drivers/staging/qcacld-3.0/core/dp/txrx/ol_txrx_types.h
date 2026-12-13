@@ -852,6 +852,11 @@ struct ol_txrx_pdev_t {
 		struct ol_txrx_stats pub;
 	} stats;
 
+#if defined(FEATURE_TSO)
+	/* The stats reset clears the counters while this lock is still live. */
+	qdf_spinlock_t tso_stats_lock;
+#endif
+
 #if defined(ENABLE_RX_REORDER_TRACE)
 	struct {
 		uint32_t mask;

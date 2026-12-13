@@ -106,7 +106,6 @@ struct ol_txrx_stats_tx_tso {
 #if defined(FEATURE_TSO)
 	struct ol_txrx_stats_tso_info tso_info;
 	struct ol_txrx_tso_histogram tso_hist;
-	qdf_spinlock_t tso_stats_lock;
 #endif
 };
 
