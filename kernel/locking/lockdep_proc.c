@@ -14,6 +14,8 @@
  */
 #include <linux/export.h>
 #include <linux/proc_fs.h>
+#include <linux/rcupdate.h>
+#include <linux/rculist.h>
 #include <linux/seq_file.h>
 #include <linux/kallsyms.h>
 #include <linux/debug_locks.h>
@@ -26,25 +28,39 @@
 
 static void *l_next(struct seq_file *m, void *v, loff_t *pos)
 {
-	return seq_list_next(v, &all_lock_classes, pos);
+	struct list_head *node = v;
+
+	++*pos;
+	node = rcu_dereference_sched(list_next_rcu(node));
+	return node == &all_lock_classes ? NULL : node;
 }
 
 static void *l_start(struct seq_file *m, loff_t *pos)
 {
-	return seq_list_start_head(&all_lock_classes, *pos);
+	void *node = &all_lock_classes;
+	loff_t offset = 0;
+
+	rcu_read_lock_sched();
+	while (node && offset < *pos)
+		node = l_next(m, node, &offset);
+	return node;
 }
 
 static void l_stop(struct seq_file *m, void *v)
 {
+	rcu_read_unlock_sched();
 }
 
 static void print_name(struct seq_file *m, struct lock_class *class)
 {
 	char str[KSYM_NAME_LEN];
-	const char *name = class->name;
+	const char *name = rcu_dereference_sched(class->name);
 
 	if (!name) {
-		name = __get_key_name(class->key, str);
+		struct lockdep_subclass_key *key;
+
+		key = rcu_dereference_sched(class->key);
+		name = key ? __get_key_name(key, str) : "<released>";
 		seq_printf(m, "%s", name);
 	} else{
 		seq_printf(m, "%s", name);
@@ -66,6 +82,9 @@ static int l_show(struct seq_file *m, void *v)
 		return 0;
 	}
 
+	if (!rcu_dereference_sched(class->key))
+		return 0;
+
 	seq_printf(m, "%p", class->key);
 #ifdef CONFIG_DEBUG_LOCKDEP
 	seq_printf(m, " OPS:%8ld", class->ops);
@@ -82,7 +101,7 @@ static int l_show(struct seq_file *m, void *v)
 	print_name(m, class);
 	seq_puts(m, "\n");
 
-	list_for_each_entry(entry, &class->locks_after, entry) {
+	list_for_each_entry_rcu(entry, &class->locks_after, entry) {
 		if (entry->distance == 1) {
 			seq_printf(m, " -> [%p] ", entry->class->key);
 			print_name(m, entry->class);
@@ -102,25 +121,31 @@ static const struct seq_operations lockdep_ops = {
 };
 
 #ifdef CONFIG_PROVE_LOCKING
-static void *lc_start(struct seq_file *m, loff_t *pos)
+static void *lc_entry(loff_t pos)
 {
-	if (*pos == 0)
+	if (!pos)
 		return SEQ_START_TOKEN;
 
-	if (*pos - 1 < nr_lock_chains)
-		return lock_chains + (*pos - 1);
+	if (pos - 1 < READ_ONCE(nr_lock_chains))
+		return lock_chains + (pos - 1);
 
 	return NULL;
 }
 
+static void *lc_start(struct seq_file *m, loff_t *pos)
+{
+	rcu_read_lock_sched();
+	return lc_entry(*pos);
+}
+
 static void *lc_next(struct seq_file *m, void *v, loff_t *pos)
 {
-	(*pos)++;
-	return lc_start(m, pos);
+	return lc_entry(++*pos);
 }
 
 static void lc_stop(struct seq_file *m, void *v)
 {
+	rcu_read_unlock_sched();
 }
 
 static int lc_show(struct seq_file *m, void *v)
