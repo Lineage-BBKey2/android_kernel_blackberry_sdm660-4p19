@@ -3233,7 +3233,13 @@ static int mark_lock(struct task_struct *curr, struct held_lock *this,
 
 	hlock_class(this)->usage_mask |= new_mask;
 
-	if (!save_trace(hlock_class(this)->usage_traces + new_bit))
+	/*
+	 * Allocation tracking checks held locks without using class usage
+	 * traces. Keep their backing store out of that kernel's image.
+	 * Proving and lock statistics retain their existing behavior.
+	 */
+	if ((IS_ENABLED(CONFIG_PROVE_LOCKING) || IS_ENABLED(CONFIG_LOCK_STAT)) &&
+	    !save_trace(hlock_class(this)->usage_traces + new_bit))
 		return 0;
 
 	switch (new_bit) {
