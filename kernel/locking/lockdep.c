@@ -176,6 +176,8 @@ static struct lock_list list_entries[MAX_LOCKDEP_ENTRIES];
 #define KEYHASH_SIZE		(1UL << KEYHASH_BITS)
 static struct hlist_head lock_keys_hash[KEYHASH_SIZE];
 unsigned long nr_lock_classes;
+unsigned long nr_dynamic_lock_keys;
+unsigned long nr_reclaimed_dynamic_classes;
 static struct lock_class lock_classes[MAX_LOCKDEP_KEYS];
 static DECLARE_BITMAP(class_slots_in_use, MAX_LOCKDEP_KEYS);
 
@@ -797,6 +799,7 @@ void lockdep_register_key(struct lock_class_key *key)
 			goto out_unlock;
 	}
 	hlist_add_head_rcu(&key->hash_entry, hash_head);
+	nr_dynamic_lock_keys++;
 out_unlock:
 	graph_unlock();
 restore_irqs:
@@ -4625,6 +4628,7 @@ void lockdep_unregister_key(struct lock_class_key *key)
 	hlist_for_each_entry_rcu(k, hash_head, hash_entry) {
 		if (k == key) {
 			hlist_del_rcu(&k->hash_entry);
+			nr_dynamic_lock_keys--;
 			found = true;
 			break;
 		}
@@ -4667,6 +4671,7 @@ void lockdep_unregister_key(struct lock_class_key *key)
 		__clear_bit(released[i] - lock_classes, class_slots_in_use);
 	}
 	nr_lock_classes -= count;
+	nr_reclaimed_dynamic_classes += count;
 	graph_unlock();
 	raw_local_irq_restore(flags);
 }
