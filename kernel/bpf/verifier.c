@@ -4271,12 +4271,30 @@ static int check_mem_access(struct bpf_verifier_env *env, int insn_idx, u32 regn
 
 static int check_atomic(struct bpf_verifier_env *env, int insn_idx, struct bpf_insn *insn)
 {
+	bool extended = insn->imm != BPF_ADD;
+	int load_reg = insn_def_regno(insn);
 	int err;
 
-	if (insn->imm != BPF_ADD) {
+	switch (insn->imm) {
+	case BPF_ADD:
+	case BPF_ADD | BPF_FETCH:
+	case BPF_AND:
+	case BPF_AND | BPF_FETCH:
+	case BPF_OR:
+	case BPF_OR | BPF_FETCH:
+	case BPF_XOR:
+	case BPF_XOR | BPF_FETCH:
+	case BPF_XCHG:
+	case BPF_CMPXCHG:
+		break;
+	default:
 		verbose(env, "BPF_ATOMIC uses invalid atomic opcode %02x\n", insn->imm);
 		return -EINVAL;
 	}
+
+	/* Enable extended selectors with the fetch-result validation. */
+	if (extended)
+		return -EOPNOTSUPP;
 
 	if (BPF_SIZE(insn->code) != BPF_W && BPF_SIZE(insn->code) != BPF_DW) {
 		verbose(env, "invalid atomic operand size\n");
@@ -4293,6 +4311,21 @@ static int check_atomic(struct bpf_verifier_env *env, int insn_idx, struct bpf_i
 	if (err)
 		return err;
 
+	if (insn->imm == BPF_CMPXCHG) {
+		err = check_reg_arg(env, BPF_REG_0, SRC_OP);
+		if (err)
+			return err;
+		if (reg_state(env, BPF_REG_0)->type != SCALAR_VALUE) {
+			verbose(env, "BPF_CMPXCHG requires a scalar comparison value\n");
+			return -EACCES;
+		}
+	}
+
+	if (extended && reg_state(env, insn->src_reg)->type != SCALAR_VALUE) {
+		verbose(env, "extended BPF atomics require a scalar source\n");
+		return -EACCES;
+	}
+
 	if (is_pointer_value(env, insn->src_reg)) {
 		verbose(env, "R%d leaks addr into mem\n", insn->src_reg);
 		return -EACCES;
@@ -4308,13 +4341,25 @@ static int check_atomic(struct bpf_verifier_env *env, int insn_idx, struct bpf_i
 		return -EACCES;
 	}
 
-	/* check whether atomic_add can read the memory */
+	if (extended && reg_state(env, insn->dst_reg)->type != PTR_TO_MAP_VALUE &&
+	    reg_state(env, insn->dst_reg)->type != PTR_TO_STACK) {
+		verbose(env, "extended BPF atomics require stack or map-value memory\n");
+		return -EACCES;
+	}
+
+	/* Check the old value before changing the memory state. */
 	err = check_mem_access(env, insn_idx, insn->dst_reg, insn->off,
 			       BPF_SIZE(insn->code), BPF_READ, -1, true);
 	if (err)
 		return err;
 
-	/* check whether atomic_add can write into the same memory */
+	if (load_reg >= 0) {
+		err = check_reg_arg(env, load_reg, DST_OP);
+		if (err)
+			return err;
+	}
+
+	/* The new memory value is unknown, including on compare failure. */
 	return check_mem_access(env, insn_idx, insn->dst_reg, insn->off,
 				BPF_SIZE(insn->code), BPF_WRITE, -1, true);
 }
