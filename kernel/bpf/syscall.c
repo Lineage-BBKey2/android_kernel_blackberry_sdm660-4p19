@@ -526,7 +526,8 @@ static struct mem_cgroup *bpf_map_memcg_enter(const struct bpf_map *map,
 
 	if (!memcg || in_irq() || in_nmi())
 		return NULL;
-	if (in_task() && memcg_kmem_bypass())
+	/* A user task can set a map's remote charge with BHs disabled. */
+	if (in_task() && memcg_kmem_task_bypass())
 		return NULL;
 
 	/* The map pins the owner CSS and its accounting ancestors. */

@@ -899,8 +899,13 @@ static __always_inline bool memcg_kmem_chargeable(void)
 	if (likely(!memcg_kmem_bypass()))
 		return true;
 
-	/* Keep ordinary task bypass rules and require a softirq target. */
-	return in_serving_softirq() && active_memcg();
+	/*
+	 * A remote charge can also come from a user task with BHs disabled.
+	 * active_memcg() rejects hard IRQ and NMI contexts.
+	 */
+	if (in_task() && memcg_kmem_task_bypass())
+		return false;
+	return active_memcg() != NULL;
 }
 
 /*

@@ -1473,11 +1473,14 @@ static inline bool memcg_kmem_enabled(void)
 	return static_branch_unlikely(&memcg_kmem_enabled_key);
 }
 
+static inline bool memcg_kmem_task_bypass(void)
+{
+	return !current->mm || (current->flags & PF_KTHREAD);
+}
+
 static inline bool memcg_kmem_bypass(void)
 {
-	if (in_interrupt() || !current->mm || (current->flags & PF_KTHREAD))
-		return true;
-	return false;
+	return in_interrupt() || memcg_kmem_task_bypass();
 }
 
 static inline int memcg_kmem_charge_page(struct page *page, gfp_t gfp,
