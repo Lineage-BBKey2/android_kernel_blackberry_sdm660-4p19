@@ -72,7 +72,7 @@ static int prealloc_elems_and_freelist(struct bpf_stack_map *smap)
 	if (!smap->elems)
 		return -ENOMEM;
 
-	err = pcpu_freelist_init(&smap->freelist);
+	err = pcpu_freelist_init(&smap->freelist, GFP_KERNEL);
 	if (err)
 		goto free_elems;
 

@@ -3,11 +3,11 @@
  */
 #include "percpu_freelist.h"
 
-int pcpu_freelist_init(struct pcpu_freelist *s)
+int pcpu_freelist_init(struct pcpu_freelist *s, gfp_t gfp)
 {
 	int cpu;
 
-	s->freelist = alloc_percpu(struct pcpu_freelist_head);
+	s->freelist = alloc_percpu_gfp(struct pcpu_freelist_head, gfp);
 	if (!s->freelist)
 		return -ENOMEM;
 

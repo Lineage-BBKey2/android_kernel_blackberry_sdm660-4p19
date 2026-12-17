@@ -322,7 +322,7 @@ skip_percpu_elems:
 				   htab_lru_map_delete_node,
 				   htab);
 	else
-		err = pcpu_freelist_init(&htab->freelist);
+		err = pcpu_freelist_init(&htab->freelist, GFP_KERNEL_ACCOUNT);
 
 	if (err)
 		goto free_elems;
