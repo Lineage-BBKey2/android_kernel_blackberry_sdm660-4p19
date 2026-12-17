@@ -866,6 +866,12 @@ void *__weak bpf_jit_alloc_exec(unsigned long size)
 	return module_alloc(size);
 }
 
+/* Architectures can account program images separately from other JIT users. */
+void *__weak bpf_jit_alloc_prog_image(unsigned long size)
+{
+	return bpf_jit_alloc_exec(size);
+}
+
 void __weak bpf_jit_free_exec(void *addr)
 {
 	module_memfree(addr);
@@ -891,7 +897,7 @@ bpf_jit_binary_alloc(unsigned int proglen, u8 **image_ptr,
 
 	if (bpf_jit_charge_modmem(pages))
 		return NULL;
-	hdr = bpf_jit_alloc_exec(size);
+	hdr = bpf_jit_alloc_prog_image(size);
 	if (!hdr) {
 		bpf_jit_uncharge_modmem(pages);
 		return NULL;
