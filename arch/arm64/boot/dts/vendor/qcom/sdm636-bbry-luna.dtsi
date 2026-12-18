@@ -63,28 +63,31 @@
 		};
 	};
 };
-/* Use a rise-only gamma curve and reverse it in hardware for the fade. */
+/* Keep separate ranges so each RGB channel can scale its peak. */
 &pm660l_lpg {
-	qcom,lut-patterns = <0 0 0 1 1 2 3 3 4 5 7 8 9 11 12 14
-			     16 17 19 21 24 26 28 31 33 36 38 41 44 47 50 53
-			     56 59 62 66 69 72 76 80 83 87 91 95 99 100 100>;
+	qcom,independent-ramp-levels;
+	qcom,sync-channel-ids = <1 2 3>;
+	/* Three 15-entry gamma 1.8 rises, reversed by hardware for the fall. */
+	qcom,lut-patterns = <0 1 3 6 10 16 22 29 37 45 55 65 76 88 100
+			     0 1 3 6 10 16 22 29 37 45 55 65 76 88 100
+			     0 1 3 6 10 16 22 29 37 45 55 65 76 88 100>;
 
 	lpg1 {
-		qcom,ramp-step-ms = <32>;
+		qcom,ramp-step-ms = <100>;
 		qcom,ramp-low-index = <0>;
-		qcom,ramp-high-index = <46>;
+		qcom,ramp-high-index = <14>;
 		qcom,ramp-toggle;
 	};
 	lpg2 {
-		qcom,ramp-step-ms = <32>;
-		qcom,ramp-low-index = <0>;
-		qcom,ramp-high-index = <46>;
+		qcom,ramp-step-ms = <100>;
+		qcom,ramp-low-index = <15>;
+		qcom,ramp-high-index = <29>;
 		qcom,ramp-toggle;
 	};
 	lpg3 {
-		qcom,ramp-step-ms = <32>;
-		qcom,ramp-low-index = <0>;
-		qcom,ramp-high-index = <46>;
+		qcom,ramp-step-ms = <100>;
+		qcom,ramp-low-index = <30>;
+		qcom,ramp-high-index = <44>;
 		qcom,ramp-toggle;
 	};
 };

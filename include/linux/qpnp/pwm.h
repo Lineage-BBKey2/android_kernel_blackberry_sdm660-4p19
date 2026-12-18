@@ -136,6 +136,15 @@ struct lut_params {
 	int flags;
 };
 
+/* QTI LPG hardware ramp controls. */
+int qpnp_lpg_set_step_ms(struct pwm_device *pwm, u32 step_ms);
+u32 qpnp_lpg_get_pattern_length(struct pwm_device *pwm);
+int qpnp_lpg_set_pattern_level(struct pwm_device *pwm, u8 level);
+bool qpnp_lpg_supports_rgb_ramp(struct pwm_device *pwm);
+int qpnp_lpg_set_rgb_ramp(struct pwm_device *pwm, u8 first,
+			 const u32 *pattern, u8 length, bool lo_guard);
+int qpnp_lpg_start_rgb_ramps(struct pwm_device * const *pwms, size_t count);
+
 #if IS_ENABLED(CONFIG_PWM_QPNP)
 int pwm_config_period(struct pwm_device *pwm,
 			     struct pwm_period_config *pwm_p);

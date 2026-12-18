@@ -16,7 +16,7 @@
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/platform_device.h>
-#include <linux/pwm.h>
+#include <linux/qpnp/pwm.h>
 #include <linux/qpnp/qpnp-pbs.h>
 #include <linux/regmap.h>
 #include <linux/seq_file.h>
@@ -95,6 +95,7 @@
 #define LPG_HI_LO_IDX_MASK		GENMASK(5, 0)
 
 /* LUT module registers */
+#define REG_LPG_LUT_0_LSB		0x40
 #define REG_LPG_LUT_1_LSB		0x42
 #define REG_LPG_LUT_RAMP_CONTROL	0xc8
 
@@ -172,12 +173,16 @@ struct qpnp_lpg_channel {
 	struct qpnp_lpg_chip		*chip;
 	struct lpg_pwm_config		pwm_config;
 	struct lpg_ramp_config		ramp_config;
+	const u32			*rgb_pattern;
+	bool				rgb_lo_guard;
 	u32				lpg_idx;
 	u32				reg_base;
 	u32				max_pattern_length;
 	u32				lpg_sdam_base;
 	u8				src_sel;
 	u8				subtype;
+	u8				pattern_level;
+	u8				dt_lo_idx;
 	bool				lut_written;
 	u64				current_period_ns;
 	u64				current_duty_ns;
@@ -196,6 +201,7 @@ struct qpnp_lpg_chip {
 	u32			num_lpgs;
 	unsigned long		pbs_en_bitmap;
 	bool			use_sdam;
+	bool			independent_ramp_levels;
 };
 
 static int qpnp_lpg_read(struct qpnp_lpg_channel *lpg, u16 addr, u8 *val)
@@ -481,7 +487,7 @@ static int qpnp_lpg_set_pwm_config(struct qpnp_lpg_channel *lpg)
 }
 
 static int qpnp_lpg_set_sdam_lut_pattern(struct qpnp_lpg_channel *lpg,
-		unsigned int *pattern, unsigned int length)
+		const unsigned int *pattern, unsigned int length)
 {
 	struct qpnp_lpg_lut *lut = lpg->chip->lut;
 	int i, rc = 0;
@@ -575,17 +581,19 @@ static int qpnp_lpg_set_sdam_ramp_config(struct qpnp_lpg_channel *lpg)
 }
 
 static int qpnp_lpg_set_lut_pattern(struct qpnp_lpg_channel *lpg,
-		unsigned int *pattern, unsigned int length)
+			const unsigned int *pattern, unsigned int length, u8 level)
 {
 	struct qpnp_lpg_lut *lut = lpg->chip->lut;
 	u16 full_duty_value, pwm_values[SDAM_LUT_COUNT_MAX + 1] = {0};
+	unsigned int guard = lpg->rgb_lo_guard;
 	int i, rc = 0;
 	u8 lsb, msb, addr;
 
 	if (lpg->chip->use_sdam)
 		return qpnp_lpg_set_sdam_lut_pattern(lpg, pattern, length);
 
-	if (length > lpg->max_pattern_length) {
+	if (length > (lpg->rgb_pattern ? LPG_LUT_COUNT_MAX :
+						lpg->max_pattern_length)) {
 		dev_err(lpg->chip->dev, "new pattern length (%d) larger than predefined (%d)\n",
 				length, lpg->max_pattern_length);
 		return -EINVAL;
@@ -593,10 +601,15 @@ static int qpnp_lpg_set_lut_pattern(struct qpnp_lpg_channel *lpg,
 
 	/* Program LUT pattern */
 	mutex_lock(&lut->lock);
-	addr = REG_LPG_LUT_1_LSB + lpg->ramp_config.lo_idx * 2;
-	for (i = 0; i < length; i++) {
+	/* Independent ramps must write the same zero-based slots they play. */
+	addr = lpg->chip->independent_ramp_levels ?
+		REG_LPG_LUT_0_LSB : REG_LPG_LUT_1_LSB;
+	addr += (lpg->ramp_config.lo_idx - guard) * 2;
+	for (i = 0; i < length + guard; i++) {
+		unsigned int duty = i < guard ? 0 : pattern[i - guard];
+
 		full_duty_value = 1 << lpg->pwm_config.pwm_size;
-		pwm_values[i] = pattern[i] * full_duty_value / 100;
+		pwm_values[i] = duty * full_duty_value / 100;
 
 		if (unlikely(pwm_values[i] > full_duty_value)) {
 			dev_err(lpg->chip->dev, "PWM value %d exceed the max %d\n",
@@ -604,6 +617,11 @@ static int qpnp_lpg_set_lut_pattern(struct qpnp_lpg_channel *lpg,
 			rc = -EINVAL;
 			goto unlock;
 		}
+
+		if (lpg->chip->independent_ramp_levels)
+			pwm_values[i] = DIV_ROUND_CLOSEST(duty *
+					(full_duty_value - 1) * level,
+					100 * U8_MAX);
 
 		if (pwm_values[i] == full_duty_value)
 			pwm_values[i] = full_duty_value - 1;
@@ -630,6 +648,13 @@ unlock:
 	mutex_unlock(&lut->lock);
 
 	return rc;
+}
+
+static int qpnp_lpg_write_ramp(struct qpnp_lpg_channel *lpg, u8 level)
+{
+	return qpnp_lpg_set_lut_pattern(lpg,
+			lpg->rgb_pattern ?: lpg->ramp_config.pattern,
+			lpg->ramp_config.pattern_length, level);
 }
 
 static int qpnp_lpg_set_ramp_config(struct qpnp_lpg_channel *lpg)
@@ -837,9 +862,7 @@ static int qpnp_lpg_config(struct qpnp_lpg_channel *lpg,
 
 		/* program LUT if PWM period is changed */
 		if (lpg->src_sel == LUT_PATTERN) {
-			rc = qpnp_lpg_set_lut_pattern(lpg,
-					lpg->ramp_config.pattern,
-					lpg->ramp_config.pattern_length);
+			rc = qpnp_lpg_write_ramp(lpg, lpg->pattern_level);
 			if (rc < 0) {
 				dev_err(lpg->chip->dev, "set LUT pattern failed for LPG%d, rc=%d\n",
 						lpg->lpg_idx, rc);
@@ -979,7 +1002,8 @@ static int qpnp_lpg_pwm_src_enable(struct qpnp_lpg_channel *lpg, bool en)
 		return rc;
 	}
 
-	if (lpg->src_sel == LUT_PATTERN && en) {
+	/* A grouped RGB ramp is armed here and started by its TRI-LED owner. */
+	if (lpg->src_sel == LUT_PATTERN && en && !lpg->rgb_pattern) {
 		val = 1 << lpg->lpg_idx;
 		for (i = 0; i < chip->num_lpgs; i++) {
 			if (chip->lpg_group == NULL)
@@ -1059,9 +1083,7 @@ static int qpnp_lpg_pwm_set_output_type(struct pwm_chip *pwm_chip,
 	if (src_sel == LUT_PATTERN) {
 		/* program LUT if it's never been programmed */
 		if (!lpg->lut_written) {
-			rc = qpnp_lpg_set_lut_pattern(lpg,
-					lpg->ramp_config.pattern,
-					lpg->ramp_config.pattern_length);
+			rc = qpnp_lpg_write_ramp(lpg, lpg->pattern_level);
 			if (rc < 0) {
 				dev_err(lpg->chip->dev, "set LUT pattern failed for LPG%d, rc=%d\n",
 						lpg->lpg_idx, rc);
@@ -1079,6 +1101,15 @@ static int qpnp_lpg_pwm_set_output_type(struct pwm_chip *pwm_chip,
 	}
 
 	lpg->src_sel = src_sel;
+	if (src_sel == PWM_VALUE && lpg->rgb_pattern) {
+		lpg->rgb_pattern = NULL;
+		lpg->rgb_lo_guard = false;
+		lpg->ramp_config.lo_idx = lpg->dt_lo_idx;
+		lpg->ramp_config.hi_idx = lpg->dt_lo_idx +
+						lpg->max_pattern_length - 1;
+		lpg->ramp_config.pattern_length = lpg->max_pattern_length;
+		lpg->lut_written = false;
+	}
 
 	if (is_enabled) {
 		rc = qpnp_lpg_set_pwm_config(lpg);
@@ -1113,6 +1144,9 @@ static int qpnp_lpg_pwm_set_output_pattern(struct pwm_chip *pwm_chip,
 		return -ENODEV;
 	}
 
+	if (lpg->rgb_pattern)
+		return -EBUSY;
+
 	if (output_pattern->num_entries > lpg->max_pattern_length) {
 		dev_err(lpg->chip->dev, "pattern length %d shouldn't exceed %d\n",
 				output_pattern->num_entries,
@@ -1139,7 +1173,7 @@ static int qpnp_lpg_pwm_set_output_pattern(struct pwm_chip *pwm_chip,
 	}
 
 	rc = qpnp_lpg_set_lut_pattern(lpg, percentages,
-			output_pattern->num_entries);
+				output_pattern->num_entries, lpg->pattern_level);
 	if (rc < 0) {
 		dev_err(lpg->chip->dev, "Set LUT pattern failed for LPG%d, rc=%d\n",
 				lpg->lpg_idx, rc);
@@ -1256,6 +1290,7 @@ static void qpnp_lpg_pwm_dbg_show(struct pwm_chip *pwm_chip, struct seq_file *s)
 	struct lpg_pwm_config *cfg;
 	struct lpg_ramp_config *ramp;
 	struct pwm_device *pwm;
+	const u32 *pattern;
 	int i, j;
 
 	for (i = 0; i < pwm_chip->npwm; i++) {
@@ -1294,9 +1329,10 @@ static void qpnp_lpg_pwm_dbg_show(struct pwm_chip *pwm_chip, struct seq_file *s)
 
 		ramp = &lpg->ramp_config;
 		if (pwm_get_output_type(pwm) == PWM_OUTPUT_MODULATED) {
+			pattern = lpg->rgb_pattern ?: ramp->pattern;
 			seq_puts(s, "  ramping duty percentages:");
 			for (j = 0; j < ramp->pattern_length; j++)
-				seq_printf(s, " %d", ramp->pattern[j]);
+				seq_printf(s, " %d", pattern[j]);
 			seq_puts(s, "\n");
 			seq_printf(s, "  ramping time per step: %dms\n",
 					ramp->step_ms);
@@ -1368,6 +1404,7 @@ static int qpnp_lpg_parse_dt(struct qpnp_lpg_chip *chip)
 	struct lpg_ramp_config *ramp;
 	int rc = 0, i;
 	u32 base, length, lpg_chan_id, tmp, max_count;
+	u64 ramp_slots = 0;
 	const __be32 *addr;
 
 	rc = qpnp_get_lpg_channels(chip, &base);
@@ -1434,6 +1471,10 @@ static int qpnp_lpg_parse_dt(struct qpnp_lpg_chip *chip)
 
 	chip->lut->chip = chip;
 	mutex_init(&chip->lut->lock);
+	chip->independent_ramp_levels = of_property_read_bool(
+			chip->dev->of_node, "qcom,independent-ramp-levels");
+	if (chip->independent_ramp_levels && chip->use_sdam)
+		return -EINVAL;
 
 	rc = of_property_count_elems_of_size(chip->dev->of_node,
 			"qcom,lut-patterns", sizeof(u32));
@@ -1497,6 +1538,7 @@ static int qpnp_lpg_parse_dt(struct qpnp_lpg_chip *chip)
 
 		/* lpg channel id is indexed from 1 in hardware */
 		lpg = &chip->lpgs[lpg_chan_id - 1];
+		lpg->pattern_level = U8_MAX;
 		ramp = &lpg->ramp_config;
 
 		rc = of_property_read_u32(child, "qcom,ramp-step-ms", &tmp);
@@ -1540,8 +1582,20 @@ static int qpnp_lpg_parse_dt(struct qpnp_lpg_chip *chip)
 			return -EINVAL;
 		}
 
+		if (chip->independent_ramp_levels) {
+			u64 slots;
+
+			if (ramp->hi_idx < ramp->lo_idx || ramp->hi_idx >= length)
+				return -EINVAL;
+			slots = GENMASK_ULL(ramp->hi_idx, ramp->lo_idx);
+			if (ramp_slots & slots)
+				return -EINVAL;
+			ramp_slots |= slots;
+		}
+
 		ramp->pattern_length = ramp->hi_idx - ramp->lo_idx + 1;
 		ramp->pattern = &chip->lut->pattern[ramp->lo_idx];
+		lpg->dt_lo_idx = ramp->lo_idx;
 		lpg->max_pattern_length = ramp->pattern_length;
 
 		ramp->pattern_repeat = of_property_read_bool(child,
@@ -1607,9 +1661,12 @@ static int qpnp_lpg_parse_dt(struct qpnp_lpg_chip *chip)
 
 	/*
 	 * The LPG channel in the same group should have the same ramping
-	 * configuration, so force to use the ramping configuration of the
-	 * 1st LPG channel in the group for sychronization.
+	 * timing. Preserve the separate LUT ranges on boards that supply
+	 * their own per-channel patterns and matching timing.
 	 */
+	if (chip->independent_ramp_levels)
+		return 0;
+
 	lpg = &chip->lpgs[chip->lpg_group[0] - 1];
 	ramp = &lpg->ramp_config;
 
@@ -1750,6 +1807,112 @@ u32 qpnp_lpg_get_pattern_length(struct pwm_device *pwm)
 	return lpg ? lpg->ramp_config.pattern_length : 0;
 }
 EXPORT_SYMBOL(qpnp_lpg_get_pattern_length);
+
+/* Scale the selected pattern to the channel's requested peak. */
+int qpnp_lpg_set_pattern_level(struct pwm_device *pwm, u8 level)
+{
+	struct qpnp_lpg_channel *lpg;
+	int rc;
+
+	if (!pwm || !pwm->chip || pwm->chip->ops != &qpnp_lpg_pwm_ops)
+		return -EOPNOTSUPP;
+
+	lpg = pwm_dev_to_qpnp_lpg(pwm->chip, pwm);
+	if (!lpg || !lpg->chip->independent_ramp_levels ||
+			!lpg->ramp_config.pattern_length)
+		return -EOPNOTSUPP;
+
+	if (lpg->pattern_level == level && lpg->lut_written)
+		return 0;
+
+	lpg->lut_written = false;
+	if (lpg->src_sel == LUT_PATTERN) {
+		rc = qpnp_lpg_write_ramp(lpg, level);
+		if (rc < 0)
+			return rc;
+		lpg->lut_written = true;
+	}
+
+	lpg->pattern_level = level;
+	return 0;
+}
+EXPORT_SYMBOL(qpnp_lpg_set_pattern_level);
+
+bool qpnp_lpg_supports_rgb_ramp(struct pwm_device *pwm)
+{
+	struct qpnp_lpg_channel *lpg;
+
+	if (!pwm || !pwm->chip || pwm->chip->ops != &qpnp_lpg_pwm_ops)
+		return false;
+
+	lpg = pwm_dev_to_qpnp_lpg(pwm->chip, pwm);
+	return lpg && lpg->chip->independent_ramp_levels &&
+			lpg->max_pattern_length;
+}
+EXPORT_SYMBOL(qpnp_lpg_supports_rgb_ramp);
+
+/*
+ * Configure the playback window while the RGB group is stopped. A low guard
+ * reserves a zero-duty entry immediately before the window.
+ */
+int qpnp_lpg_set_rgb_ramp(struct pwm_device *pwm, u8 first,
+			 const u32 *pattern, u8 length, bool lo_guard)
+{
+	struct qpnp_lpg_channel *lpg;
+
+	if (!qpnp_lpg_supports_rgb_ramp(pwm))
+		return -EOPNOTSUPP;
+	if (pwm_is_enabled(pwm))
+		return -EBUSY;
+	if (!!pattern != !!length || first + length > LPG_LUT_COUNT_MAX ||
+	    (lo_guard && (!length || !first)))
+		return -EINVAL;
+
+	lpg = pwm_dev_to_qpnp_lpg(pwm->chip, pwm);
+	lpg->rgb_pattern = pattern;
+	lpg->rgb_lo_guard = lo_guard;
+	lpg->ramp_config.lo_idx = pattern ? first : lpg->dt_lo_idx;
+	lpg->ramp_config.pattern_length = pattern ? length :
+						lpg->max_pattern_length;
+	lpg->ramp_config.hi_idx = lpg->ramp_config.lo_idx +
+					lpg->ramp_config.pattern_length - 1;
+	/* A new layout may overwrite this channel's previously cached slots. */
+	lpg->lut_written = false;
+	return 0;
+}
+EXPORT_SYMBOL(qpnp_lpg_set_rgb_ramp);
+
+/* The TRI-LED owner keeps its current sinks off until this returns. */
+int qpnp_lpg_start_rgb_ramps(struct pwm_device * const *pwms, size_t count)
+{
+	struct qpnp_lpg_chip *chip = NULL;
+	struct qpnp_lpg_channel *lpg;
+	u8 mask = 0;
+	size_t i;
+	int rc;
+
+	for (i = 0; i < count; i++) {
+		if (!qpnp_lpg_supports_rgb_ramp(pwms[i]))
+			return -EOPNOTSUPP;
+
+		lpg = pwm_dev_to_qpnp_lpg(pwms[i]->chip, pwms[i]);
+		if (!lpg->rgb_pattern || lpg->src_sel != LUT_PATTERN ||
+				!pwm_is_enabled(pwms[i]) ||
+				(chip && chip != lpg->chip))
+			return -EINVAL;
+
+		chip = lpg->chip;
+		mask |= BIT(lpg->lpg_idx);
+	}
+	if (!mask)
+		return -EINVAL;
+
+	mutex_lock(&chip->lut->lock);
+	rc = qpnp_lut_write(chip->lut, REG_LPG_LUT_RAMP_CONTROL, mask);
+	mutex_unlock(&chip->lut->lock);
+	return rc;
+}
+EXPORT_SYMBOL(qpnp_lpg_start_rgb_ramps);
 
 static const struct of_device_id qpnp_lpg_of_match[] = {
 	{ .compatible = "qcom,pwm-lpg",},

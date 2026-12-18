@@ -15,7 +15,7 @@
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/platform_device.h>
-#include <linux/pwm.h>
+#include <linux/qpnp/pwm.h>
 #include <linux/regmap.h>
 #include <linux/types.h>
 
@@ -35,6 +35,22 @@
 #define TRILED_NUM_MAX			3
 
 #define PWM_PERIOD_DEFAULT_NS		1000000
+
+/* Rise-only gamma curves, played backward by the LPG for the fall. */
+static const u32 rgb_ramp_47[] = {
+	0, 0, 0, 1, 1, 2, 3, 3, 4, 5, 7, 8, 9, 11, 12, 14,
+	16, 17, 19, 21, 24, 26, 28, 31, 33, 36, 38, 41, 44, 47, 50, 53,
+	56, 59, 62, 66, 69, 72, 76, 80, 83, 87, 91, 95, 99, 100, 100
+};
+
+static const u32 rgb_ramp_23[] = {
+	0, 0, 1, 3, 5, 7, 10, 13, 16, 20, 24, 29,
+	34, 39, 44, 50, 56, 63, 70, 77, 84, 92, 100
+};
+
+static const u32 rgb_ramp_15[] = {
+	0, 1, 3, 6, 10, 16, 22, 29, 37, 45, 55, 65, 76, 88, 100
+};
 
 struct pwm_setting {
 	u64	pre_period_ns;
@@ -64,11 +80,9 @@ struct qpnp_led_dev {
 	bool			breathing;
 	u32			delay_on_ms;
 	u32			delay_off_ms;
+	u8			rgb_ramp_first;
+	u8			rgb_ramp_length;
 };
-
-/* From drivers/pwm/pwm-qti-lpg.c */
-extern int qpnp_lpg_set_step_ms(struct pwm_device *pwm, u32 step_ms);
-extern u32 qpnp_lpg_get_pattern_length(struct pwm_device *pwm);
 
 struct qpnp_tri_led_chip {
 	struct device		*dev;
@@ -80,6 +94,8 @@ struct qpnp_tri_led_chip {
 	u16			reg_base;
 	u8			subtype;
 	u8			bitmap;
+	unsigned long		rgb_active;
+	bool			rgb_preparing;
 };
 
 static int qpnp_tri_led_read(struct qpnp_tri_led_chip *chip, u16 addr, u8 *val)
@@ -153,6 +169,9 @@ static int __tri_led_set(struct qpnp_led_dev *led)
 					led->cdev.name, rc);
 		return rc;
 	}
+
+	if (led->chip->rgb_preparing)
+		return 0;
 
 	mask |= 1 << (TRILED_EN_CTL_MAX_BIT - led->id);
 
@@ -256,12 +275,15 @@ static int qpnp_tri_led_set(struct qpnp_led_dev *led)
 		return rc;
 	}
 
+	if (!led->led_setting.breath)
+		clear_bit(led->id, &led->chip->rgb_active);
+
 	if (led->led_setting.blink) {
 		led->cdev.brightness = LED_FULL;
 		led->blinking = true;
 		led->breathing = false;
 	} else if (led->led_setting.breath) {
-		led->cdev.brightness = LED_FULL;
+		led->cdev.brightness = led->led_setting.brightness;
 		led->blinking = false;
 		led->breathing = true;
 	} else {
@@ -449,28 +471,248 @@ static ssize_t delay_off_store(struct device *dev, struct device_attribute *attr
 	return count;
 }
 
+static int qpnp_tri_led_stop_rgb(struct qpnp_tri_led_chip *chip)
+{
+	int i, rc, err = 0;
+
+	for (i = 0; i < chip->num_leds; i++) {
+		struct qpnp_led_dev *led = &chip->leds[i];
+
+		led->led_setting = (struct led_setting) {};
+		rc = qpnp_tri_led_set(led);
+		if (!rc)
+			rc = qpnp_lpg_set_rgb_ramp(led->pwm_dev, 0, NULL, 0,
+						   false);
+		if (rc && !err)
+			err = rc;
+	}
+	return err;
+}
+
+/* Use the same slot range for channels with the same nonzero peak. */
+static u8 qpnp_tri_led_rgb_groups(const u8 levels[TRILED_NUM_MAX],
+				  u8 group[TRILED_NUM_MAX])
+{
+	u8 peaks[TRILED_NUM_MAX], count = 0, i, j;
+
+	for (i = 0; i < TRILED_NUM_MAX; i++) {
+		if (!levels[i])
+			continue;
+		for (j = 0; j < count; j++)
+			if (levels[i] == peaks[j])
+				break;
+		if (j == count)
+			peaks[count++] = levels[i];
+		group[i] = j;
+	}
+	return count;
+}
+
+static int qpnp_tri_led_set_rgb(struct qpnp_tri_led_chip *chip, u32 color,
+			       u32 on_ms, u32 off_ms)
+{
+	const u8 levels[] = { (color >> 16) & 0xff, (color >> 8) & 0xff,
+			      color & 0xff };
+	u8 group[TRILED_NUM_MAX] = {}, length, level;
+	u8 first[TRILED_NUM_MAX];
+	u8 count = qpnp_tri_led_rgb_groups(levels, group);
+	const u32 *curve;
+	struct qpnp_led_dev *led;
+	struct pwm_device *pwms[TRILED_NUM_MAX];
+	size_t num_pwms = 0;
+	bool reuse = true;
+	u8 channels = 0, output_mask = 0;
+	u32 step;
+	int i, rc = 0;
+
+	if (chip->num_leds != TRILED_NUM_MAX || !count)
+		return -EINVAL;
+	if (chip->pbs_nvmem)
+		return -EOPNOTSUPP;
+	for (i = 0; i < chip->num_leds; i++) {
+		led = &chip->leds[i];
+		if (!qpnp_lpg_supports_rgb_ramp(led->pwm_dev) ||
+				(channels & BIT(led->id)))
+			return -EOPNOTSUPP;
+		channels |= BIT(led->id);
+		if (levels[led->id]) {
+			pwms[num_pwms++] = led->pwm_dev;
+			output_mask |= BIT(TRILED_EN_CTL_MAX_BIT - led->id);
+		}
+	}
+
+	if (count == 1) {
+		curve = rgb_ramp_47;
+		length = ARRAY_SIZE(rgb_ramp_47);
+	} else if (count == 2) {
+		curve = rgb_ramp_23;
+		length = ARRAY_SIZE(rgb_ramp_23);
+	} else {
+		curve = rgb_ramp_15;
+		length = ARRAY_SIZE(rgb_ramp_15);
+	}
+	/*
+	 * Keep mixed-color fades in phase by starting the packed curves at
+	 * slot 1. A shared 47-step curve still starts at slot 0.
+	 */
+	for (i = 0; i < TRILED_NUM_MAX; i++)
+		first[i] = count == 1 ? 0 : 1 + group[i] * length;
+	step = clamp_val((on_ms + off_ms) / (2 * length), 1, U16_MAX);
+
+	for (i = 0; i < chip->num_leds; i++)
+		cancel_work_sync(&chip->leds[i].cdev.set_brightness_work);
+	for (i = 0; i < chip->num_leds; i++)
+		mutex_lock_nested(&chip->leds[i].lock, i);
+
+	for (i = 0; i < chip->num_leds; i++) {
+		led = &chip->leds[i];
+		if (levels[led->id]) {
+			reuse &= test_bit(led->id, &chip->rgb_active) &&
+				led->rgb_ramp_length == length &&
+				led->rgb_ramp_first == first[led->id] &&
+				led->delay_on_ms == on_ms &&
+				led->delay_off_ms == off_ms;
+		} else {
+			reuse &= !led->led_setting.brightness &&
+				!led->blinking && !led->breathing;
+		}
+	}
+
+	if (!reuse) {
+		/* Hide both the outgoing PWM state and the new ramps during setup. */
+		rc = qpnp_tri_led_masked_write(chip, TRILED_REG_EN_CTL,
+					      TRILED_EN_CTL_MASK, 0);
+		if (rc)
+			goto out;
+		chip->rgb_preparing = true;
+		rc = qpnp_tri_led_stop_rgb(chip);
+		if (rc)
+			goto out;
+		/* Install every window before any channel starts reading the LUT. */
+		for (i = 0; i < chip->num_leds; i++) {
+			led = &chip->leds[i];
+			if (!levels[led->id])
+				continue;
+			rc = qpnp_lpg_set_rgb_ramp(led->pwm_dev, first[led->id],
+						  curve, length,
+						  first[led->id] == 1);
+			if (rc)
+				goto stop;
+		}
+	}
+
+	for (i = 0; i < chip->num_leds; i++) {
+		led = &chip->leds[i];
+		level = levels[led->id];
+		if (!level)
+			continue;
+
+		rc = qpnp_lpg_set_pattern_level(led->pwm_dev, level);
+		if (rc)
+			goto stop;
+		led->led_setting.brightness = level;
+		if (reuse) {
+			/* The slot ranges are unchanged, so leave the fade in phase. */
+			led->cdev.brightness = level;
+			continue;
+		}
+
+		rc = qpnp_lpg_set_step_ms(led->pwm_dev, step);
+		if (rc)
+			goto stop;
+		led->led_setting.breath = true;
+		rc = qpnp_tri_led_set(led);
+		if (rc)
+			goto stop;
+		led->delay_on_ms = on_ms;
+		led->delay_off_ms = off_ms;
+		led->rgb_ramp_first = first[led->id];
+		led->rgb_ramp_length = length;
+		set_bit(led->id, &chip->rgb_active);
+	}
+
+	if (!reuse) {
+		rc = qpnp_lpg_start_rgb_ramps(pwms, num_pwms);
+		if (rc)
+			goto stop;
+		rc = qpnp_tri_led_masked_write(chip, TRILED_REG_EN_CTL,
+					      TRILED_EN_CTL_MASK, output_mask);
+		if (rc)
+			goto stop;
+	}
+	goto out;
+
+stop:
+	qpnp_tri_led_masked_write(chip, TRILED_REG_EN_CTL, TRILED_EN_CTL_MASK, 0);
+	qpnp_tri_led_stop_rgb(chip);
+out:
+	chip->rgb_preparing = false;
+	for (i = chip->num_leds - 1; i >= 0; i--)
+		mutex_unlock(&chip->leds[i].lock);
+	return rc;
+}
+
 static ssize_t breath_store(struct device *dev, struct device_attribute *attr,
 						const char *buf, size_t count)
 {
 	int rc;
-	bool breath;
+	bool breath, custom_level;
+	u8 level;
 	struct led_classdev *led_cdev = dev_get_drvdata(dev);
 	struct qpnp_led_dev *led =
 		container_of(led_cdev, struct qpnp_led_dev, cdev);
 
-	rc = kstrtobool(buf, &breath);
-	if (rc < 0)
-		return rc;
+	/* "rgb COLOR ON OFF" updates all three LED sources together. */
+	if (!strncmp(buf, "rgb ", 4)) {
+		u32 color, on_ms, off_ms;
+		char trailing;
+
+		if (sscanf(buf + 4, "%u %u %u %c", &color, &on_ms, &off_ms,
+			   &trailing) != 3 || color > 0xffffff ||
+			   !on_ms || on_ms > INT_MAX || !off_ms || off_ms > INT_MAX)
+			return -EINVAL;
+		rc = qpnp_tri_led_set_rgb(led->chip, color, on_ms, off_ms);
+		return rc < 0 ? rc : count;
+	}
+
+	/* Accept "level N" as well as the original boolean control. */
+	custom_level = !strncmp(buf, "level ", 6);
+	if (custom_level) {
+		rc = kstrtou8(buf + 6, 10, &level);
+		if (rc < 0)
+			return rc;
+		if (!level)
+			return -EINVAL;
+		breath = true;
+	} else {
+		rc = kstrtobool(buf, &breath);
+		if (rc < 0)
+			return rc;
+		level = breath ? LED_FULL : LED_OFF;
+	}
 
 	cancel_work_sync(&led_cdev->set_brightness_work);
 
 	mutex_lock(&led->lock);
-	if (led->breathing == breath)
+	if (breath) {
+		/* An individual write could overwrite an active shared window. */
+		if (READ_ONCE(led->chip->rgb_active)) {
+			rc = -EBUSY;
+			goto unlock;
+		}
+		rc = qpnp_lpg_set_pattern_level(led->pwm_dev, level);
+		if (rc < 0 && (custom_level || rc != -EOPNOTSUPP))
+			goto unlock;
+		rc = 0;
+	}
+
+	if (led->breathing == breath &&
+			(!breath || led->led_setting.brightness == level))
 		goto unlock;
 
 	led->led_setting.blink = false;
 	led->led_setting.breath = breath;
-	led->led_setting.brightness = breath ? LED_FULL : LED_OFF;
+	led->led_setting.brightness = level;
 	rc = qpnp_tri_led_set(led);
 	if (rc < 0)
 		dev_err(led->chip->dev, "Set led failed for %s, rc=%d\n",
